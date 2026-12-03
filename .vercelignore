@@ -1,0 +1,10 @@
+# Excluir archivos pesados o que no forman parte de la ejecución web en Vercel
+documentacion/
+database/
+scratch/
+*.docx
+*.drawio
+*.sql
+*.md
+.env*
+config/database.local.php

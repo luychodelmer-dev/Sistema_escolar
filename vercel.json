@@ -4,7 +4,8 @@
   "functions": {
     "api/index.php": {
       "runtime": "vercel-php@0.9.0",
-      "includeFiles": "{app/**,config/**,public/**}"
+      "includeFiles": "{app/**,config/**,public/**}",
+      "excludeFiles": "{documentacion/**,database/**,scratch/**,**/*.docx,**/*.drawio,**/*.sql,**/*.md}"
     }
   },
   "routes": [
