@@ -100,3 +100,25 @@ function alternarModulo(checkboxModulo, modulo) {
 }
 window.alternarModulo = alternarModulo;
 
+document.addEventListener('DOMContentLoaded', () => {
+    const rolSelect = document.getElementById('rol_nuevo');
+    const bloquePermisos = document.getElementById('bloque-permisos-creacion');
+    const avisoSuper = document.getElementById('aviso-superusuario');
+    const btnCrear = document.getElementById('btn-crear-usuario');
+
+    if (rolSelect && bloquePermisos) {
+        const syncRolUi = () => {
+            const esSuper = rolSelect.value === 'director' || rolSelect.value === 'hiperadmin';
+            bloquePermisos.classList.toggle('d-none', esSuper);
+            if (avisoSuper) avisoSuper.classList.toggle('d-none', !esSuper);
+            if (btnCrear) {
+                btnCrear.innerHTML = esSuper
+                    ? '<i class="bi bi-shield-fill-check"></i> Crear Superusuario'
+                    : '<i class="bi bi-save"></i> Crear Asistente';
+            }
+        };
+        rolSelect.addEventListener('change', syncRolUi);
+        syncRolUi();
+    }
+});
+

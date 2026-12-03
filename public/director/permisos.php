@@ -158,6 +158,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $correo = trim($_POST['correo'] ?? '');
                 $telefono = normalize_phone_number((string) ($_POST['telefono'] ?? ''));
                 $password = $_POST['password'] ?? '';
+                $rolNuevo = (string) ($_POST['rol'] ?? 'asistente');
+                if (!in_array($rolNuevo, ['asistente', 'director', 'hiperadmin'], true)) {
+                    throw new RuntimeException('Tipo de cuenta inválido.');
+                }
                 if ($nombres === '' || mb_strlen($nombres) > 150 || strlen($password) < 8) {
                     throw new RuntimeException('Completa un nombre válido y contraseña de al menos 8 caracteres.');
                 }
@@ -178,18 +182,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('Ese número de teléfono ya está vinculado a otra cuenta.');
                 }
                 $stmt = $pdo->prepare(
-                    "INSERT INTO usuario (nombres, correo, telefono, password_hash, rol) VALUES (:nombres, :correo, :telefono, :password_hash, 'asistente') RETURNING id"
+                    "INSERT INTO usuario (nombres, correo, telefono, password_hash, rol) VALUES (:nombres, :correo, :telefono, :password_hash, :rol) RETURNING id"
                 );
                 $stmt->execute([
                     'nombres' => $nombres,
                     'correo' => $correo,
                     'telefono' => $telefono,
                     'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+                    'rol' => $rolNuevo,
                 ]);
                 $usuarioId = (int) $stmt->fetchColumn();
-                $syncPermisos($usuarioId);
+                if ($rolNuevo === 'asistente') {
+                    $syncPermisos($usuarioId);
+                }
                 $pdo->commit();
-                registrar_auditoria('asistente_creado', "Asistente creado: {$nombres} ({$correo}, Tel: {$telefono}).");
+                $rolLabelAudit = $rolNuevo === 'hiperadmin' ? 'Superusuario' : ($rolNuevo === 'director' ? 'Director' : 'Asistente');
+                registrar_auditoria($rolNuevo === 'asistente' ? 'asistente_creado' : 'superusuario_creado', "{$rolLabelAudit} creado: {$nombres} ({$correo}, Tel: {$telefono}).");
                 $verifMsg = '';
                 if (is_email_service_configured()) {
                     $envioVerif = solicitar_verificacion_contacto($pdo, ['id' => $usuarioId, 'nombres' => $nombres, 'correo' => $correo, 'telefono' => $telefono], 'correo');
@@ -197,7 +205,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $verifMsg = ' Se envió un correo de confirmación al usuario.';
                     }
                 }
-                $mensaje = 'Asistente creado correctamente con correo real y teléfono vinculado.' . $verifMsg;
+                $mensaje = "{$rolLabelAudit} creado correctamente con correo real y teléfono vinculado." . $verifMsg;
             } else {
                 if (!$usuarioId) {
                     throw new RuntimeException('Asistente inválido.');
@@ -214,15 +222,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $mensaje = 'Permisos actualizados correctamente.';
             }
         } elseif (in_array($action, ['revoke', 'restore'], true) && $usuarioId) {
-            $stmt = $pdo->prepare("UPDATE usuario SET estado = :estado WHERE id = :id AND rol = 'asistente'");
+            if ($action === 'revoke' && $usuarioId === (int) ($_SESSION['user_id'] ?? 0)) {
+                throw new RuntimeException('No puedes revocar tu propia cuenta activa.');
+            }
+            $uTargetStmt = $pdo->prepare("SELECT id, nombres, rol FROM usuario WHERE id = :id AND rol IN ('asistente', 'director', 'hiperadmin')");
+            $uTargetStmt->execute(['id' => $usuarioId]);
+            $uTarget = $uTargetStmt->fetch();
+            if (!$uTarget) {
+                throw new RuntimeException('Usuario inválido.');
+            }
+            if ($action === 'revoke' && in_array($uTarget['rol'], ['director', 'hiperadmin'], true)) {
+                $activosStmt = $pdo->prepare("SELECT COUNT(*) FROM usuario WHERE rol IN ('director', 'hiperadmin') AND estado = TRUE AND id <> :id");
+                $activosStmt->execute(['id' => $usuarioId]);
+                if ((int) $activosStmt->fetchColumn() < 1) {
+                    throw new RuntimeException('Debe existir al menos un Director o Superusuario activo en el sistema.');
+                }
+            }
+            $stmt = $pdo->prepare("UPDATE usuario SET estado = :estado, actualizado_en = CURRENT_TIMESTAMP WHERE id = :id");
             $estado = $action === 'restore';
             $stmt->bindValue(':estado', $estado, PDO::PARAM_BOOL);
             $stmt->bindValue(':id', $usuarioId, PDO::PARAM_INT);
             $stmt->execute();
-            if ($stmt->rowCount() !== 1) {
-                throw new RuntimeException('Asistente inválido.');
-            }
-            registrar_auditoria($action === 'revoke' ? 'acceso_revocado' : 'acceso_restaurado', "Acceso {$action} para asistente {$usuarioId}.");
+            registrar_auditoria($action === 'revoke' ? 'acceso_revocado' : 'acceso_restaurado', "Acceso {$action} para {$uTarget['nombres']} (rol: {$uTarget['rol']}, ID: {$usuarioId}).", $usuarioId);
             $mensaje = $action === 'revoke' ? 'Acceso revocado.' : 'Acceso restaurado.';
         } elseif ($action === 'reset_password' && $usuarioId) {
             $newPassword = $_POST['new_password'] ?? '';
@@ -233,11 +254,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($newPassword !== $confirmPassword) {
                 throw new RuntimeException('Las contraseñas no coinciden.');
             }
-            $stmt = $pdo->prepare("SELECT nombres, correo FROM usuario WHERE id = :id AND rol = 'asistente'");
+            $stmt = $pdo->prepare("SELECT nombres, correo, rol FROM usuario WHERE id = :id AND rol IN ('asistente', 'director', 'hiperadmin')");
             $stmt->execute(['id' => $usuarioId]);
-            $asistente = $stmt->fetch();
-            if (!$asistente) {
-                throw new RuntimeException('Asistente inválido.');
+            $usuarioTarget = $stmt->fetch();
+            if (!$usuarioTarget) {
+                throw new RuntimeException('Usuario inválido.');
             }
             $hash = password_hash($newPassword, PASSWORD_DEFAULT);
             $update = $pdo->prepare("UPDATE usuario SET password_hash = :hash, actualizado_en = CURRENT_TIMESTAMP WHERE id = :id");
@@ -247,8 +268,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $cancelStmt = $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'completada', completado_en = CURRENT_TIMESTAMP WHERE usuario_id = :id AND estado = 'pendiente'");
             $cancelStmt->execute(['id' => $usuarioId]);
 
-            registrar_auditoria('password_restablecida_director', "El director restableció la contraseña para {$asistente['nombres']} ({$asistente['correo']}).", $usuarioId);
-            $mensaje = "Contraseña restablecida correctamente para {$asistente['nombres']}.";
+            registrar_auditoria('password_restablecida_director', "El director restableció la contraseña para {$usuarioTarget['nombres']} ({$usuarioTarget['correo']}).", $usuarioId);
+            $mensaje = "Contraseña restablecida correctamente para {$usuarioTarget['nombres']}.";
         } elseif ($action === 'update_contact' && $usuarioId) {
             $correo = trim((string) ($_POST['correo'] ?? ''));
             $telefono = normalize_phone_number((string) ($_POST['telefono'] ?? ''));
@@ -263,7 +284,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $targetStmt = $pdo->prepare("SELECT id, nombres, correo, telefono, rol FROM usuario WHERE id = :id");
             $targetStmt->execute(['id' => $usuarioId]);
             $targetUser = $targetStmt->fetch();
-            if (!$targetUser || (!$esPropiaCuenta && $targetUser['rol'] !== 'asistente')) {
+            if (!$targetUser || (!$esPropiaCuenta && !in_array($targetUser['rol'], ['asistente', 'director', 'hiperadmin'], true))) {
                 throw new RuntimeException('No tienes permiso para modificar los datos de esta cuenta.');
             }
 
@@ -353,6 +374,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $usuarioActualStmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado, google_sub, google_email FROM usuario WHERE id = :id LIMIT 1');
 $usuarioActualStmt->execute(['id' => (int) ($_SESSION['user_id'] ?? 0)]);
 $usuarioActual = $usuarioActualStmt->fetch();
+$directivos = $pdo->query("SELECT id, nombres, correo, telefono, rol, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado, google_sub, google_email FROM usuario WHERE rol IN ('director', 'hiperadmin') ORDER BY (rol = 'hiperadmin') DESC, nombres")->fetchAll();
 $asistentes = $pdo->query("SELECT id, nombres, correo, telefono, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado, google_sub, google_email FROM usuario WHERE rol = 'asistente' ORDER BY nombres")->fetchAll();
 try {
     $asignaciones = $pdo->query(
@@ -437,9 +459,9 @@ try {
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
         <div>
             <h1 class="h3 fw-bold mb-1 text-dark d-flex align-items-center gap-2">
-                <i class="bi bi-shield-lock-fill text-primary"></i> Gestionar Permisos
+                <i class="bi bi-shield-lock-fill text-primary"></i> Gestionar Usuarios y Permisos
             </h1>
-            <p class="text-muted mb-0 small">Crea cuentas para asistentes y administra sus accesos granulares.</p>
+            <p class="text-muted mb-0 small">Crea superusuarios (Director / Hiperadministrador) y asistentes con permisos granulares.</p>
         </div>
         <a href="<?= htmlspecialchars(panel_home_path()) ?>" class="btn btn-outline-primary d-inline-flex align-items-center gap-1 px-3 py-2 fw-semibold" style="border-radius: 10px; font-size: 0.96rem;">
             <i class="bi bi-arrow-left"></i> Volver al Panel
@@ -665,30 +687,44 @@ try {
     <section class="card form-card mb-4">
         <div class="card-body p-4 p-md-5">
             <h2 class="h5 fw-bold mb-3 pb-2 border-bottom text-dark d-flex align-items-center gap-2">
-                <i class="bi bi-person-plus-fill text-primary"></i> Registrar Asistente
+                <i class="bi bi-person-plus-fill text-primary"></i> Registrar Usuario (Asistente o Superusuario)
             </h2>
             <form method="POST" class="row g-3">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($tokenCsrf) ?>">
                 <input type="hidden" name="action" value="create">
-                <div class="col-md-6">
+                <div class="col-md-4">
+                    <label class="form-label" for="rol_nuevo">Tipo de Cuenta <span class="text-danger">*</span></label>
+                    <select class="form-select fw-semibold" id="rol_nuevo" name="rol" required>
+                        <option value="asistente" selected>Asistente (Permisos granulares)</option>
+                        <option value="hiperadmin">Superusuario (Mismas funciones del Director)</option>
+                        <option value="director">Director (Acceso total igual al Director)</option>
+                    </select>
+                </div>
+                <div class="col-md-8">
                     <label class="form-label" for="nombres">Nombre Completo <span class="text-danger">*</span></label>
                     <input class="form-control" id="nombres" name="nombres" maxlength="150" required placeholder="Ej: Juan Silva Morales">
                 </div>
-                <div class="col-md-6">
+                <div class="col-md-4">
                     <label class="form-label" for="correo">Correo Real Institucional / Activo <span class="text-danger">*</span></label>
                     <input class="form-control font-monospace" id="correo" name="correo" type="email" maxlength="150" autocomplete="username" required placeholder="nombre@divinomaestro.edu.pe">
                     <div class="form-text small">Condición fija: debe ser un correo real activo para recuperar contraseña.</div>
                 </div>
-                <div class="col-md-6">
+                <div class="col-md-4">
                     <label class="form-label" for="telefono">Teléfono Celular Vinculado <span class="text-danger">*</span></label>
                     <input class="form-control font-monospace" id="telefono" name="telefono" type="tel" maxlength="15" inputmode="numeric" required placeholder="Ej: 987654321">
                     <div class="form-text small">Permite encontrar y verificar la cuenta en caso de olvido de contraseña.</div>
                 </div>
-                <div class="col-md-6">
+                <div class="col-md-4">
                     <label class="form-label" for="password">Contraseña Inicial <span class="text-danger">*</span></label>
                     <input class="form-control font-monospace" id="password" name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="Mínimo 8 caracteres">
                 </div>
-                <fieldset class="col-12 mt-3">
+                <div class="col-12 d-none" id="aviso-superusuario">
+                    <div class="alert alert-primary bg-primary-subtle text-primary-emphasis border-0 small mb-0 d-flex align-items-center gap-2">
+                        <i class="bi bi-shield-fill-check fs-5"></i>
+                        <span><strong>Acceso total automático:</strong> este usuario tendrá exactamente las mismas funciones del Director (gestión completa, permisos, auditoría y eliminación de pagos).</span>
+                    </div>
+                </div>
+                <fieldset class="col-12 mt-3" id="bloque-permisos-creacion">
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                         <div>
                             <legend class="form-label fw-bold fs-6 mb-0 text-dark d-flex align-items-center gap-2">
@@ -754,11 +790,113 @@ try {
                     </div>
                 </fieldset>
                 <div class="col-12 pt-3 border-top mt-4">
-                    <button class="btn btn-primary d-inline-flex align-items-center gap-2 px-4 py-2 fw-semibold" style="border-radius: 9px; font-size: 1rem;" type="submit">
-                        <i class="bi bi-save"></i> Crear Asistente
+                    <button class="btn btn-primary d-inline-flex align-items-center gap-2 px-4 py-2 fw-semibold" id="btn-crear-usuario" style="border-radius: 9px; font-size: 1rem;" type="submit">
+                        <i class="bi bi-save"></i> Crear Usuario
                     </button>
                 </div>
             </form>
+        </div>
+    </section>
+
+    <section class="card form-card mb-4">
+        <div class="card-header bg-white py-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h2 class="h5 fw-bold mb-0 text-dark d-flex align-items-center gap-2">
+                <i class="bi bi-shield-fill-check text-primary"></i> Directores y Superusuarios (Acceso Total)
+            </h2>
+            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-1"><?= count($directivos) ?> cuenta(s)</span>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th class="ps-4" style="min-width: 240px;">Usuario</th>
+                            <th style="min-width: 170px;">Rol</th>
+                            <th style="min-width: 110px;">Acceso</th>
+                            <th class="pe-4" style="min-width: 210px;">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($directivos as $dir): ?>
+                            <?php
+                            $dirCorreoVerif = ($dir['correo_verificado'] === true || $dir['correo_verificado'] === 't' || $dir['correo_verificado'] === 1 || $dir['correo_verificado'] === '1');
+                            $dirTelVerif = ($dir['telefono_verificado'] === true || $dir['telefono_verificado'] === 't' || $dir['telefono_verificado'] === 1 || $dir['telefono_verificado'] === '1');
+                            $esMiCuenta = ((int) $dir['id'] === (int) ($_SESSION['user_id'] ?? 0));
+                            $rolDirTexto = $dir['rol'] === 'hiperadmin' ? 'Superusuario (Hiperadmin)' : 'Director';
+                            ?>
+                            <tr>
+                                <td class="ps-4">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <strong class="text-dark fs-6"><?= htmlspecialchars($dir['nombres']) ?></strong>
+                                        <?php if ($esMiCuenta): ?>
+                                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 0.72rem;">Tu cuenta</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="text-muted small font-monospace mt-1">
+                                        <i class="bi bi-envelope me-1"></i><?= htmlspecialchars($dir['correo']) ?>
+                                        <?php if ($dirCorreoVerif): ?>
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle ms-1" style="font-size: 0.7rem;"><i class="bi bi-patch-check-fill"></i> Verificado</span>
+                                        <?php else: ?>
+                                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1" style="font-size: 0.7rem;">Sin verificar</span>
+                                        <?php endif; ?>
+                                        <?php if (!empty($dir['google_sub'])): ?>
+                                            <span class="badge bg-light text-dark border ms-1" style="font-size: 0.7rem;" title="<?= htmlspecialchars((string) ($dir['google_email'] ?? '')) ?>"><i class="bi bi-google text-danger"></i> Google</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="small font-monospace mt-1 <?= !empty($dir['telefono']) ? 'text-primary' : 'text-warning-emphasis' ?>">
+                                        <i class="bi bi-phone me-1"></i><?= !empty($dir['telefono']) ? htmlspecialchars($dir['telefono']) : 'Sin teléfono vinculado' ?>
+                                        <?php if (!empty($dir['telefono'])): ?>
+                                            <span class="badge <?= $dirTelVerif ? 'bg-success-subtle text-success border-success-subtle' : 'bg-warning-subtle text-warning-emphasis border-warning-subtle' ?> border ms-1" style="font-size: 0.7rem;">
+                                                <?= $dirTelVerif ? 'Verificado' : 'Sin verificar' ?>
+                                            </span>
+                                        <?php endif; ?>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle fw-semibold">
+                                        <i class="bi bi-award-fill me-1"></i><?= htmlspecialchars($rolDirTexto) ?>
+                                    </span>
+                                    <div class="text-muted mt-1" style="font-size: 0.75rem;">Mismas funciones del Director</div>
+                                </td>
+                                <td>
+                                    <span class="badge <?= $dir['estado'] ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-secondary-subtle text-secondary' ?> fs-6">
+                                        <?= $dir['estado'] ? 'Activo' : 'Revocado' ?>
+                                    </span>
+                                </td>
+                                <td class="pe-4">
+                                    <div class="d-inline-flex flex-wrap gap-2 align-items-center">
+                                        <button type="button" class="btn btn-outline-info btn-sm px-3 fw-semibold text-dark" style="border-radius: 8px; font-size: 0.9rem;"
+                                                onclick="abrirModalContacto(<?= (int)$dir['id'] ?>, '<?= htmlspecialchars(addslashes($dir['nombres'])) ?>', '<?= htmlspecialchars(addslashes($dir['correo'])) ?>', '<?= htmlspecialchars(addslashes((string) ($dir['telefono'] ?? ''))) ?>')">
+                                            <i class="bi bi-person-lines-fill"></i> Contacto
+                                        </button>
+                                        <button type="button" class="btn btn-outline-warning btn-sm px-3 fw-semibold text-dark" style="border-radius: 8px; font-size: 0.9rem;"
+                                                onclick="abrirModalReset(<?= (int)$dir['id'] ?>, '<?= htmlspecialchars(addslashes($dir['nombres'])) ?>', '<?= htmlspecialchars(addslashes($dir['correo'])) ?>')">
+                                            <i class="bi bi-key-fill text-warning"></i> Cambiar Clave
+                                        </button>
+                                        <?php if (!$esMiCuenta): ?>
+                                            <form method="POST" class="d-inline">
+                                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($tokenCsrf) ?>">
+                                                <input type="hidden" name="usuario_id" value="<?= (int) $dir['id'] ?>">
+                                                <?php if ($dir['estado']): ?>
+                                                    <input type="hidden" name="action" value="revoke">
+                                                    <button class="btn btn-outline-danger btn-sm px-3 fw-semibold" style="border-radius: 8px; font-size: 0.9rem;" type="submit" onclick="return confirm('¿Revocar el acceso de este superusuario?')">
+                                                        <i class="bi bi-slash-circle"></i> Revocar
+                                                    </button>
+                                                <?php else: ?>
+                                                    <input type="hidden" name="action" value="restore">
+                                                    <button class="btn btn-outline-success btn-sm px-3 fw-semibold" style="border-radius: 8px; font-size: 0.9rem;" type="submit">
+                                                        <i class="bi bi-arrow-clockwise"></i> Restaurar
+                                                    </button>
+                                                <?php endif; ?>
+                                            </form>
+                                        <?php endif; ?>
+                                    </div>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
         </div>
     </section>
 
@@ -936,7 +1074,7 @@ try {
                 </div>
                 <div class="modal-body p-4">
                     <div class="p-3 mb-3 bg-light rounded-3 border">
-                        <div class="text-muted small fw-semibold">Asistente:</div>
+                        <div class="text-muted small fw-semibold">Usuario:</div>
                         <div class="fw-bold text-dark fs-6" id="modalContactNombre">-</div>
                     </div>
                     <div class="mb-3">
@@ -976,7 +1114,7 @@ try {
                 </div>
                 <div class="modal-body p-4">
                     <div class="p-3 mb-3 bg-light rounded-3 border">
-                        <div class="text-muted small fw-semibold">Asistente:</div>
+                        <div class="text-muted small fw-semibold">Usuario:</div>
                         <div class="fw-bold text-dark fs-6" id="modalResetNombre">-</div>
                         <div class="text-muted small font-monospace" id="modalResetCorreo">-</div>
                     </div>

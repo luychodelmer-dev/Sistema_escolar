@@ -10,7 +10,7 @@ require_once __DIR__ . '/../../app/header.php';
 require_once __DIR__ . '/../../app/pagination.php';
 
 // Validar seguridad (ajusta esto si tu auth.php lo maneja distinto)
-require_auth(['asistente', 'director']);
+require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
 $puedeEditar = has_permission('p_padres');
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 
