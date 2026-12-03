@@ -30,6 +30,8 @@ function render_app_header(string $homePath, string $logoutPath, string $activeM
             $activeModule = 'estudiantes';
         } elseif (strpos($script, 'nomina') !== false) {
             $activeModule = 'nomina';
+        } elseif (strpos($script, 'importar_excel') !== false) {
+            $activeModule = 'excel_offline';
         } elseif (strpos($script, 'matricula') !== false) {
             $activeModule = 'matriculas';
         } elseif (strpos($script, 'padre') !== false || strpos($script, 'apoderado') !== false) {
@@ -63,6 +65,7 @@ function render_app_header(string $homePath, string $logoutPath, string $activeM
 
     $urlEstudiantes    = $prefix . 'estudiantes.php';
     $urlMatriculas     = $prefix . 'matriculas.php';
+    $urlExcelOffline   = $prefix . 'importar_excel.php';
     $urlNomina         = $prefix . 'nomina_matriculas.php';
     $urlFamilias       = $prefix . 'padres.php';
     $urlCursos         = $prefix . 'cursos_periodos.php';
@@ -115,6 +118,13 @@ function render_app_header(string $homePath, string $logoutPath, string $activeM
                 <i class="bi bi-journal-bookmark<?= $activeModule === 'matriculas' ? '-fill' : '' ?>"></i>
                 <span>Matrículas</span>
             </a>
+
+            <?php if (has_any_permission(['p_matricular', 'p_estudiantes', 'p_padres', 'p_calificar', 'p_cobrar'])): ?>
+            <a href="<?= htmlspecialchars($urlExcelOffline) ?>" class="sidebar-nav-item <?= $activeModule === 'excel_offline' ? 'active' : '' ?>">
+                <i class="bi bi-file-earmark-excel<?= $activeModule === 'excel_offline' ? '-fill' : '' ?>"></i>
+                <span>Excel Offline</span>
+            </a>
+            <?php endif; ?>
 
             <a href="<?= htmlspecialchars($urlNomina) ?>" class="sidebar-nav-item <?= $activeModule === 'nomina' ? 'active' : '' ?>">
                 <i class="bi bi-file-earmark-ruled<?= $activeModule === 'nomina' ? '-fill' : '' ?>"></i>

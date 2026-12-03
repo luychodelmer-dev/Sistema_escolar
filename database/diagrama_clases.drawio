@@ -1,0 +1,717 @@
+<mxfile host="app.diagrams.net" agent="Antigravity">
+  <diagram id="uml_clases_sistema_escolar" name="Diagrama de Clases UML (Corregido)">
+    <mxGraphModel dx="1241" dy="677" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1350" pageHeight="1320" background="light-dark(#ffffff, #121212)" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="cls_Usuario" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#334155;strokeColor=#475569;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="Usuario" vertex="1">
+          <mxGeometry height="184" width="240" x="520" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Usuario_a0" parent="cls_Usuario" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="240" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Usuario_a1" parent="cls_Usuario" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- nombres : string" vertex="1">
+          <mxGeometry height="18" width="240" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Usuario_a2" parent="cls_Usuario" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- correo : string" vertex="1">
+          <mxGeometry height="18" width="240" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Usuario_a3" parent="cls_Usuario" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- passwordHash : string" vertex="1">
+          <mxGeometry height="18" width="240" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Usuario_a4" parent="cls_Usuario" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- rol : string" vertex="1">
+          <mxGeometry height="18" width="240" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Usuario_a5" parent="cls_Usuario" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- estado : boolean" vertex="1">
+          <mxGeometry height="18" width="240" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Usuario_sep" parent="cls_Usuario" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#475569;" value="" vertex="1">
+          <mxGeometry height="6" width="240" y="138" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Usuario_m0" parent="cls_Usuario" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ iniciarSesion() : bool" vertex="1">
+          <mxGeometry height="18" width="240" y="144" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Usuario_m1" parent="cls_Usuario" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ cambiarEstado(activo : bool) : void" vertex="1">
+          <mxGeometry height="18" width="240" y="162" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_AuditoriaMovimiento" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#334155;strokeColor=#475569;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="AuditoriaMovimiento" vertex="1">
+          <mxGeometry height="148" width="240" x="40" y="45" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_AuditoriaMovimiento_a0" parent="cls_AuditoriaMovimiento" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="240" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_AuditoriaMovimiento_a1" parent="cls_AuditoriaMovimiento" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- accion : string" vertex="1">
+          <mxGeometry height="18" width="240" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_AuditoriaMovimiento_a2" parent="cls_AuditoriaMovimiento" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- detalles : text" vertex="1">
+          <mxGeometry height="18" width="240" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_AuditoriaMovimiento_a3" parent="cls_AuditoriaMovimiento" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- ipOrigen : inet" vertex="1">
+          <mxGeometry height="18" width="240" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_AuditoriaMovimiento_a4" parent="cls_AuditoriaMovimiento" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- creadoEn : timestamp" vertex="1">
+          <mxGeometry height="18" width="240" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_AuditoriaMovimiento_sep" parent="cls_AuditoriaMovimiento" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#475569;" value="" vertex="1">
+          <mxGeometry height="6" width="240" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_AuditoriaMovimiento_m0" parent="cls_AuditoriaMovimiento" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ registrarEvento(accion, detalle) : void" vertex="1">
+          <mxGeometry height="18" width="240" y="126" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Permiso" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#334155;strokeColor=#475569;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="Permiso" vertex="1">
+          <mxGeometry height="148" width="230" x="990" y="45" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Permiso_a0" parent="cls_Permiso" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="230" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Permiso_a1" parent="cls_Permiso" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- codigo : string" vertex="1">
+          <mxGeometry height="18" width="230" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Permiso_a2" parent="cls_Permiso" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- nombre : string" vertex="1">
+          <mxGeometry height="18" width="230" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Permiso_a3" parent="cls_Permiso" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- modulo : string" vertex="1">
+          <mxGeometry height="18" width="230" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Permiso_a4" parent="cls_Permiso" style="text;strokeColor=none;fillColor=#f8fafc;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- activo : boolean" vertex="1">
+          <mxGeometry height="18" width="230" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Permiso_sep" parent="cls_Permiso" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#475569;" value="" vertex="1">
+          <mxGeometry height="6" width="230" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Permiso_m0" parent="cls_Permiso" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ verificarAcceso(codigo) : bool" vertex="1">
+          <mxGeometry height="18" width="230" y="126" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Director" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#1e3a8a;strokeColor=#1d4ed8;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="Director" vertex="1">
+          <mxGeometry height="112" width="230" x="350" y="265" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Director_a0" parent="cls_Director" style="text;strokeColor=none;fillColor=#eff6ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- cargo : string" vertex="1">
+          <mxGeometry height="18" width="230" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Director_sep" parent="cls_Director" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#1d4ed8;" value="" vertex="1">
+          <mxGeometry height="6" width="230" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Director_m0" parent="cls_Director" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ otorgarPermiso(asistente, perm) : void" vertex="1">
+          <mxGeometry height="18" width="230" y="54" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Director_m1" parent="cls_Director" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ consultarAuditoria() : List" vertex="1">
+          <mxGeometry height="18" width="230" y="72" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Director_m2" parent="cls_Director" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ eliminarPago(pagoId) : void" vertex="1">
+          <mxGeometry height="18" width="230" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Asistente" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#1e3a8a;strokeColor=#1d4ed8;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="Asistente" vertex="1">
+          <mxGeometry height="112" width="240" x="700" y="265" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Asistente_a0" parent="cls_Asistente" style="text;strokeColor=none;fillColor=#eff6ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- permisosActivos : List&lt;Permiso&gt;" vertex="1">
+          <mxGeometry height="18" width="240" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Asistente_sep" parent="cls_Asistente" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#1d4ed8;" value="" vertex="1">
+          <mxGeometry height="6" width="240" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Asistente_m0" parent="cls_Asistente" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ gestionarMatricula() : Matricula" vertex="1">
+          <mxGeometry height="18" width="240" y="54" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Asistente_m1" parent="cls_Asistente" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ registrarCalificacion() : void" vertex="1">
+          <mxGeometry height="18" width="240" y="72" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Asistente_m2" parent="cls_Asistente" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ registrarCobro() : Pago" vertex="1">
+          <mxGeometry height="18" width="240" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_AnioEscolar" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#4338ca;strokeColor=#4f46e5;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="AnioEscolar" vertex="1">
+          <mxGeometry height="112" width="220" x="40" y="460" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_AnioEscolar_a0" parent="cls_AnioEscolar" style="text;strokeColor=none;fillColor=#eef2ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="220" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_AnioEscolar_a1" parent="cls_AnioEscolar" style="text;strokeColor=none;fillColor=#eef2ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- anio : smallint" vertex="1">
+          <mxGeometry height="18" width="220" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_AnioEscolar_a2" parent="cls_AnioEscolar" style="text;strokeColor=none;fillColor=#eef2ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- activo : boolean" vertex="1">
+          <mxGeometry height="18" width="220" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_AnioEscolar_sep" parent="cls_AnioEscolar" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#4f46e5;" value="" vertex="1">
+          <mxGeometry height="6" width="220" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_AnioEscolar_m0" parent="cls_AnioEscolar" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ habilitarAnio() : void" vertex="1">
+          <mxGeometry height="18" width="220" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Estudiante" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#0f766e;strokeColor=#0d9488;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="Estudiante" vertex="1">
+          <mxGeometry height="184" width="250" x="340" y="440" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Estudiante_a0" parent="cls_Estudiante" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="250" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Estudiante_a1" parent="cls_Estudiante" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- dni : string(8)" vertex="1">
+          <mxGeometry height="18" width="250" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Estudiante_a2" parent="cls_Estudiante" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- nombres : string" vertex="1">
+          <mxGeometry height="18" width="250" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Estudiante_a3" parent="cls_Estudiante" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- apellidoPaterno : string" vertex="1">
+          <mxGeometry height="18" width="250" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Estudiante_a4" parent="cls_Estudiante" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- apellidoMaterno : string" vertex="1">
+          <mxGeometry height="18" width="250" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Estudiante_a5" parent="cls_Estudiante" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- fechaNacimiento : date" vertex="1">
+          <mxGeometry height="18" width="250" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Estudiante_a6" parent="cls_Estudiante" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- estadoAcademico : string" vertex="1">
+          <mxGeometry height="18" width="250" y="138" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Estudiante_sep" parent="cls_Estudiante" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#0d9488;" value="" vertex="1">
+          <mxGeometry height="6" width="250" y="156" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Estudiante_m0" parent="cls_Estudiante" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ actualizarEstadoAcademico() : void" vertex="1">
+          <mxGeometry height="18" width="250" y="162" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_EstudianteResponsable" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#0f766e;strokeColor=#0d9488;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="EstudianteResponsable" vertex="1">
+          <mxGeometry height="130" width="240" x="680" y="460" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_EstudianteResponsable_a0" parent="cls_EstudianteResponsable" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="240" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_EstudianteResponsable_a1" parent="cls_EstudianteResponsable" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- parentesco : string" vertex="1">
+          <mxGeometry height="18" width="240" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_EstudianteResponsable_a2" parent="cls_EstudianteResponsable" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- tipo : string" vertex="1">
+          <mxGeometry height="18" width="240" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_EstudianteResponsable_a3" parent="cls_EstudianteResponsable" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- esApoderado : boolean" vertex="1">
+          <mxGeometry height="18" width="240" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_EstudianteResponsable_sep" parent="cls_EstudianteResponsable" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#0d9488;" value="" vertex="1">
+          <mxGeometry height="6" width="240" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_EstudianteResponsable_m0" parent="cls_EstudianteResponsable" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ asignarApoderadoPrincipal() : void" vertex="1">
+          <mxGeometry height="18" width="240" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Responsable" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#0f766e;strokeColor=#0d9488;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="Responsable" vertex="1">
+          <mxGeometry height="238" width="250" x="1000" y="410" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Responsable_a0" parent="cls_Responsable" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="250" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Responsable_a1" parent="cls_Responsable" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- dni : string(8)" vertex="1">
+          <mxGeometry height="18" width="250" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Responsable_a2" parent="cls_Responsable" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- nombres : string" vertex="1">
+          <mxGeometry height="18" width="250" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Responsable_a3" parent="cls_Responsable" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- apellidoPaterno : string" vertex="1">
+          <mxGeometry height="18" width="250" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Responsable_a4" parent="cls_Responsable" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- apellidoMaterno : string" vertex="1">
+          <mxGeometry height="18" width="250" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Responsable_a5" parent="cls_Responsable" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- celular : string" vertex="1">
+          <mxGeometry height="18" width="250" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Responsable_a6" parent="cls_Responsable" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- correo : string" vertex="1">
+          <mxGeometry height="18" width="250" y="138" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Responsable_a7" parent="cls_Responsable" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- direccion : text" vertex="1">
+          <mxGeometry height="18" width="250" y="156" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Responsable_a8" parent="cls_Responsable" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- nroTarjetaApafa : string" vertex="1">
+          <mxGeometry height="18" width="250" y="174" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Responsable_a9" parent="cls_Responsable" style="text;strokeColor=none;fillColor=#f0fdfa;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- cuotaApafa : numeric" vertex="1">
+          <mxGeometry height="18" width="250" y="192" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Responsable_sep" parent="cls_Responsable" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#0d9488;" value="" vertex="1">
+          <mxGeometry height="6" width="250" y="210" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Responsable_m0" parent="cls_Responsable" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ actualizarDatosContacto() : void" vertex="1">
+          <mxGeometry height="18" width="250" y="216" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_GradoSeccion" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#4338ca;strokeColor=#4f46e5;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="GradoSeccion" vertex="1">
+          <mxGeometry height="148" width="220" x="40" y="700" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_GradoSeccion_a0" parent="cls_GradoSeccion" style="text;strokeColor=none;fillColor=#eef2ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="220" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_GradoSeccion_a1" parent="cls_GradoSeccion" style="text;strokeColor=none;fillColor=#eef2ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- nivel : string" vertex="1">
+          <mxGeometry height="18" width="220" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_GradoSeccion_a2" parent="cls_GradoSeccion" style="text;strokeColor=none;fillColor=#eef2ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- grado : string" vertex="1">
+          <mxGeometry height="18" width="220" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_GradoSeccion_a3" parent="cls_GradoSeccion" style="text;strokeColor=none;fillColor=#eef2ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- seccion : string" vertex="1">
+          <mxGeometry height="18" width="220" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_GradoSeccion_a4" parent="cls_GradoSeccion" style="text;strokeColor=none;fillColor=#eef2ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- activo : boolean" vertex="1">
+          <mxGeometry height="18" width="220" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_GradoSeccion_sep" parent="cls_GradoSeccion" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#4f46e5;" value="" vertex="1">
+          <mxGeometry height="6" width="220" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_GradoSeccion_m0" parent="cls_GradoSeccion" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ validarAulaActiva() : bool" vertex="1">
+          <mxGeometry height="18" width="220" y="126" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Matricula" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#1d4ed8;strokeColor=#2563eb;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="Matricula" vertex="1">
+          <mxGeometry height="148" width="250" x="350" y="700" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Matricula_a0" parent="cls_Matricula" style="text;strokeColor=none;fillColor=#eff6ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="250" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Matricula_a1" parent="cls_Matricula" style="text;strokeColor=none;fillColor=#eff6ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- esEstudianteNuevo : boolean" vertex="1">
+          <mxGeometry height="18" width="250" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Matricula_a2" parent="cls_Matricula" style="text;strokeColor=none;fillColor=#eff6ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- estado : string" vertex="1">
+          <mxGeometry height="18" width="250" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Matricula_a3" parent="cls_Matricula" style="text;strokeColor=none;fillColor=#eff6ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- fechaMatricula : timestamp" vertex="1">
+          <mxGeometry height="18" width="250" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Matricula_sep" parent="cls_Matricula" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#2563eb;" value="" vertex="1">
+          <mxGeometry height="6" width="250" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Matricula_m0" parent="cls_Matricula" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ registrarMatricula() : void" vertex="1">
+          <mxGeometry height="18" width="250" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Matricula_m1" parent="cls_Matricula" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ emitirFichaUnicaFUM() : PDF" vertex="1">
+          <mxGeometry height="18" width="250" y="126" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CuentaPago" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#b45309;strokeColor=#d97706;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="CuentaPago" vertex="1">
+          <mxGeometry height="130" width="230" x="690" y="700" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CuentaPago_a0" parent="cls_CuentaPago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="230" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CuentaPago_a1" parent="cls_CuentaPago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- montoTotal : numeric" vertex="1">
+          <mxGeometry height="18" width="230" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CuentaPago_a2" parent="cls_CuentaPago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- montoPagado : numeric" vertex="1">
+          <mxGeometry height="18" width="230" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CuentaPago_a3" parent="cls_CuentaPago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- saldoRestante : numeric" vertex="1">
+          <mxGeometry height="18" width="230" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CuentaPago_sep" parent="cls_CuentaPago" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#d97706;" value="" vertex="1">
+          <mxGeometry height="6" width="230" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CuentaPago_m0" parent="cls_CuentaPago" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ recalcularSaldo() : numeric" vertex="1">
+          <mxGeometry height="18" width="230" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_ConceptoPago" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#b45309;strokeColor=#d97706;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="ConceptoPago" vertex="1">
+          <mxGeometry height="148" width="240" x="1000" y="700" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_ConceptoPago_a0" parent="cls_ConceptoPago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="240" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_ConceptoPago_a1" parent="cls_ConceptoPago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- descripcion : string" vertex="1">
+          <mxGeometry height="18" width="240" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_ConceptoPago_a2" parent="cls_ConceptoPago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- montoDefault : numeric" vertex="1">
+          <mxGeometry height="18" width="240" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_ConceptoPago_a3" parent="cls_ConceptoPago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- tipoCobro : string" vertex="1">
+          <mxGeometry height="18" width="240" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_ConceptoPago_a4" parent="cls_ConceptoPago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- activo : boolean" vertex="1">
+          <mxGeometry height="18" width="240" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_ConceptoPago_sep" parent="cls_ConceptoPago" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#d97706;" value="" vertex="1">
+          <mxGeometry height="6" width="240" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_ConceptoPago_m0" parent="cls_ConceptoPago" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ obtenerTarifa() : numeric" vertex="1">
+          <mxGeometry height="18" width="240" y="126" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Curso" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#6d28d9;strokeColor=#7c3aed;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="Curso" vertex="1">
+          <mxGeometry height="130" width="220" x="40" y="930" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Curso_a0" parent="cls_Curso" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="220" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Curso_a1" parent="cls_Curso" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- nombre : string" vertex="1">
+          <mxGeometry height="18" width="220" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Curso_a2" parent="cls_Curso" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- grado : string" vertex="1">
+          <mxGeometry height="18" width="220" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Curso_a3" parent="cls_Curso" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- activo : boolean" vertex="1">
+          <mxGeometry height="18" width="220" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Curso_sep" parent="cls_Curso" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#7c3aed;" value="" vertex="1">
+          <mxGeometry height="6" width="220" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Curso_m0" parent="cls_Curso" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ listarPorGrado() : List&lt;Curso&gt;" vertex="1">
+          <mxGeometry height="18" width="220" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_PeriodoAcademico" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#6d28d9;strokeColor=#7c3aed;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="PeriodoAcademico" vertex="1">
+          <mxGeometry height="148" width="220" x="40" y="1110" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_PeriodoAcademico_a0" parent="cls_PeriodoAcademico" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="220" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_PeriodoAcademico_a1" parent="cls_PeriodoAcademico" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- nombre : string" vertex="1">
+          <mxGeometry height="18" width="220" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_PeriodoAcademico_a2" parent="cls_PeriodoAcademico" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- fechaInicio : date" vertex="1">
+          <mxGeometry height="18" width="220" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_PeriodoAcademico_a3" parent="cls_PeriodoAcademico" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- fechaFin : date" vertex="1">
+          <mxGeometry height="18" width="220" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_PeriodoAcademico_a4" parent="cls_PeriodoAcademico" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- activo : boolean" vertex="1">
+          <mxGeometry height="18" width="220" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_PeriodoAcademico_sep" parent="cls_PeriodoAcademico" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#7c3aed;" value="" vertex="1">
+          <mxGeometry height="6" width="220" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_PeriodoAcademico_m0" parent="cls_PeriodoAcademico" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ verificarPeriodoActivo() : bool" vertex="1">
+          <mxGeometry height="18" width="220" y="126" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_DetalleMatricula" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#6d28d9;strokeColor=#7c3aed;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="DetalleMatricula" vertex="1">
+          <mxGeometry height="130" width="270" x="340" y="930" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_DetalleMatricula_a0" parent="cls_DetalleMatricula" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="270" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_DetalleMatricula_a1" parent="cls_DetalleMatricula" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- notaCalificacion : string (AD/A/B/C)" vertex="1">
+          <mxGeometry height="18" width="270" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_DetalleMatricula_a2" parent="cls_DetalleMatricula" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- observacion : string" vertex="1">
+          <mxGeometry height="18" width="270" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_DetalleMatricula_sep" parent="cls_DetalleMatricula" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#7c3aed;" value="" vertex="1">
+          <mxGeometry height="6" width="270" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_DetalleMatricula_m0" parent="cls_DetalleMatricula" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ registrarNota(nota, obs) : void" vertex="1">
+          <mxGeometry height="18" width="270" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_DetalleMatricula_m1" parent="cls_DetalleMatricula" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ registrarRecuperacion(nota) : void" vertex="1">
+          <mxGeometry height="18" width="270" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Pago" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#b45309;strokeColor=#d97706;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="Pago" vertex="1">
+          <mxGeometry height="202" width="240" x="690" y="930" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Pago_a0" parent="cls_Pago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="240" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Pago_a1" parent="cls_Pago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- monto : numeric" vertex="1">
+          <mxGeometry height="18" width="240" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Pago_a2" parent="cls_Pago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- abonoHoy : numeric" vertex="1">
+          <mxGeometry height="18" width="240" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Pago_a3" parent="cls_Pago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- saldoRestante : numeric" vertex="1">
+          <mxGeometry height="18" width="240" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Pago_a4" parent="cls_Pago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- nroRecibo : string" vertex="1">
+          <mxGeometry height="18" width="240" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Pago_a5" parent="cls_Pago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- estadoPago : string" vertex="1">
+          <mxGeometry height="18" width="240" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Pago_a6" parent="cls_Pago" style="text;strokeColor=none;fillColor=#fffbeb;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- fechaPago : date" vertex="1">
+          <mxGeometry height="18" width="240" y="138" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Pago_sep" parent="cls_Pago" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#d97706;" value="" vertex="1">
+          <mxGeometry height="6" width="240" y="156" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Pago_m0" parent="cls_Pago" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ registrarAbono() : void" vertex="1">
+          <mxGeometry height="18" width="240" y="162" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_Pago_m1" parent="cls_Pago" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ emitirReciboCaja() : PDF" vertex="1">
+          <mxGeometry height="18" width="240" y="180" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CierreAnual" parent="1" style="swimlane;fontStyle=1;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#6d28d9;strokeColor=#7c3aed;fontColor=#ffffff;rounded=1;arcSize=4;fontSize=12;" value="CierreAnual" vertex="1">
+          <mxGeometry height="166" width="240" x="1000" y="930" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CierreAnual_a0" parent="cls_CierreAnual" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- id : bigint" vertex="1">
+          <mxGeometry height="18" width="240" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CierreAnual_a1" parent="cls_CierreAnual" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- fechaCierre : timestamp" vertex="1">
+          <mxGeometry height="18" width="240" y="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CierreAnual_a2" parent="cls_CierreAnual" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- totalEvaluados : int" vertex="1">
+          <mxGeometry height="18" width="240" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CierreAnual_a3" parent="cls_CierreAnual" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- totalPromovidos : int" vertex="1">
+          <mxGeometry height="18" width="240" y="84" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CierreAnual_a4" parent="cls_CierreAnual" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- totalRecuperacion : int" vertex="1">
+          <mxGeometry height="18" width="240" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CierreAnual_a5" parent="cls_CierreAnual" style="text;strokeColor=none;fillColor=#f5f3ff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#0f172a;" value="- totalRepitentes : int" vertex="1">
+          <mxGeometry height="18" width="240" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CierreAnual_sep" parent="cls_CierreAnual" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];portConstraint=eastwest;strokeColor=#7c3aed;" value="" vertex="1">
+          <mxGeometry height="6" width="240" y="138" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_CierreAnual_m0" parent="cls_CierreAnual" style="text;strokeColor=none;fillColor=#ffffff;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=10;fontColor=#1e293b;" value="+ ejecutarCierreAnual() : void" vertex="1">
+          <mxGeometry height="18" width="240" y="144" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_0" edge="1" parent="1" source="cls_Director" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=0;endSize=12;strokeColor=#1e3a8a;strokeWidth=1.5;" target="cls_Usuario" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_1" edge="1" parent="1" source="cls_Asistente" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=0;endSize=12;strokeColor=#1e3a8a;strokeWidth=1.5;" target="cls_Usuario" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_2" edge="1" parent="1" source="cls_Usuario" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_AuditoriaMovimiento" value="realiza">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_2_m1" connectable="0" parent="uml_edge_2" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_2_m2" connectable="0" parent="uml_edge_2" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_3" edge="1" parent="1" source="cls_Director" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_Permiso" value="asigna">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_3_m1" connectable="0" parent="uml_edge_3" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_3_m2" connectable="0" parent="uml_edge_3" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_4" edge="1" parent="1" source="cls_Asistente" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_Permiso" value="posee">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_4_m1" connectable="0" parent="uml_edge_4" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_4_m2" connectable="0" parent="uml_edge_4" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_5" edge="1" parent="1" source="cls_Estudiante" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=diamondThin;startFill=1;startSize=12;endArrow=open;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_EstudianteResponsable" value="tiene">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_5_m1" connectable="0" parent="uml_edge_5" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_5_m2" connectable="0" parent="uml_edge_5" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_6" edge="1" parent="1" source="cls_Responsable" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_EstudianteResponsable" value="participa">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_6_m1" connectable="0" parent="uml_edge_6" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_6_m2" connectable="0" parent="uml_edge_6" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_7" edge="1" parent="1" source="cls_Estudiante" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_Matricula" value="cursa">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_7_m1" connectable="0" parent="uml_edge_7" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_7_m2" connectable="0" parent="uml_edge_7" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_8" edge="1" parent="1" source="cls_AnioEscolar" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_Matricula" value="corresponde">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_8_m1" connectable="0" parent="uml_edge_8" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_8_m2" connectable="0" parent="uml_edge_8" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_9" edge="1" parent="1" source="cls_GradoSeccion" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_Matricula" value="asigna aula">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_9_m1" connectable="0" parent="uml_edge_9" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_9_m2" connectable="0" parent="uml_edge_9" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_10" edge="1" parent="1" source="cls_Responsable" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_Matricula" value="apoderado principal">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_10_m1" connectable="0" parent="uml_edge_10" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_10_m2" connectable="0" parent="uml_edge_10" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_11" edge="1" parent="1" source="cls_Asistente" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_Matricula" value="registra">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_11_m1" connectable="0" parent="uml_edge_11" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_11_m2" connectable="0" parent="uml_edge_11" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_12" edge="1" parent="1" source="cls_Matricula" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=diamondThin;startFill=1;startSize=12;endArrow=open;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_DetalleMatricula" value="contiene">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_12_m1" connectable="0" parent="uml_edge_12" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_12_m2" connectable="0" parent="uml_edge_12" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_13" edge="1" parent="1" source="cls_Curso" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_DetalleMatricula" value="evalua">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_13_m1" connectable="0" parent="uml_edge_13" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_13_m2" connectable="0" parent="uml_edge_13" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_14" edge="1" parent="1" source="cls_PeriodoAcademico" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_DetalleMatricula" value="en periodo">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_14_m1" connectable="0" parent="uml_edge_14" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_14_m2" connectable="0" parent="uml_edge_14" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_15" edge="1" parent="1" source="cls_Matricula" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_CuentaPago" value="genera">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_15_m1" connectable="0" parent="uml_edge_15" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_15_m2" connectable="0" parent="uml_edge_15" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_16" edge="1" parent="1" source="cls_ConceptoPago" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_CuentaPago" value="aplica">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_16_m1" connectable="0" parent="uml_edge_16" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_16_m2" connectable="0" parent="uml_edge_16" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_17" edge="1" parent="1" source="cls_CuentaPago" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_Pago" value="cubre">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_17_m1" connectable="0" parent="uml_edge_17" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_17_m2" connectable="0" parent="uml_edge_17" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_18" edge="1" parent="1" source="cls_Asistente" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_Pago" value="cobra">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_18_m1" connectable="0" parent="uml_edge_18" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_18_m2" connectable="0" parent="uml_edge_18" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_19" edge="1" parent="1" source="cls_AnioEscolar" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_CierreAnual" value="cierra">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_19_m1" connectable="0" parent="uml_edge_19" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_19_m2" connectable="0" parent="uml_edge_19" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_20" edge="1" parent="1" source="cls_GradoSeccion" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_CierreAnual" value="evalua aula">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_20_m1" connectable="0" parent="uml_edge_20" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_20_m2" connectable="0" parent="uml_edge_20" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_21" edge="1" parent="1" source="cls_Director" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;startArrow=none;endArrow=open;endFill=0;strokeColor=#64748b;strokeWidth=1.2;fontSize=9;fontColor=#334155;labelBackgroundColor=#ffffff;" target="cls_CierreAnual" value="autoriza">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="uml_edge_21_m1" connectable="0" parent="uml_edge_21" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="uml_edge_21_m2" connectable="0" parent="uml_edge_21" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;fontColor=#0f172a;labelBackgroundColor=#ffffff;" value="0..*" vertex="1">
+          <mxGeometry relative="1" x="0.82" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

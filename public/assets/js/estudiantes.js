@@ -24,28 +24,52 @@ document.addEventListener('DOMContentLoaded', () => {
     const studentsLoading = document.getElementById('students-loading');
     const academicStatusInput = document.getElementById('filtro-estado-academico');
     const academicStatusTabs = document.getElementById('academic-status-tabs');
+    const paginationContainer = document.getElementById('students-pagination');
+    const pageInput = studentFilters?.querySelector('input[name="pagina"]');
     let filterTimer;
     let filterRequest;
 
     if (!studentFilters || !studentsRows) return;
 
+    function resetPage() {
+        if (pageInput) pageInput.value = '1';
+    }
+
     async function refreshStudents() {
         filterRequest?.abort();
         filterRequest = new AbortController();
         const parameters = new URLSearchParams(new FormData(studentFilters));
+        const historyParams = new URLSearchParams(parameters);
         parameters.set('ajax', 'tabla');
+        parameters.set('con_paginacion', '1');
         if (studentsLoading) studentsLoading.hidden = false;
         try {
             const response = await fetch(`estudiantes.php?${parameters}`, {
-                headers: { Accept: 'text/html' },
+                headers: { Accept: 'application/json, text/html' },
                 signal: filterRequest.signal
             });
             if (!response.ok) throw new Error('No se pudo actualizar la lista de estudiantes.');
-            studentsRows.innerHTML = await response.text();
-            if (studentsCount) {
+            const contentType = response.headers.get('content-type') || '';
+            let totalNum = null;
+            if (contentType.includes('application/json')) {
+                const payload = await response.json();
+                studentsRows.innerHTML = payload.html || '';
+                if (paginationContainer && typeof payload.pagination_html === 'string') {
+                    paginationContainer.innerHTML = payload.pagination_html;
+                }
+                if (typeof payload.total_operaciones === 'number') {
+                    totalNum = payload.total_operaciones;
+                }
+            } else {
+                studentsRows.innerHTML = await response.text();
                 const totalOps = response.headers.get('X-Total-Operaciones');
                 if (totalOps !== null) {
-                    const totalNum = parseInt(totalOps, 10);
+                    totalNum = parseInt(totalOps, 10);
+                }
+            }
+            window.history.replaceState({}, '', `estudiantes.php?${historyParams}`);
+            if (studentsCount) {
+                if (totalNum !== null && !Number.isNaN(totalNum)) {
                     studentsCount.textContent = `${totalNum.toLocaleString()} ${totalNum === 1 ? 'estudiante' : 'estudiantes'}`;
                 } else {
                     studentsCount.textContent = `${studentsRows.querySelectorAll('[data-student-row]').length} estudiantes`;
@@ -75,20 +99,36 @@ document.addEventListener('DOMContentLoaded', () => {
                 item.classList.toggle('active', selected);
                 item.setAttribute('aria-selected', String(selected));
             });
+            resetPage();
             refreshStudents();
         });
     }
 
     studentFilters.addEventListener('input', (event) => {
         if (event.target.matches('input[type="search"]')) {
+            resetPage();
             clearTimeout(filterTimer);
             filterTimer = setTimeout(refreshStudents, 250);
         }
     });
 
-    studentFilters.addEventListener('change', (event) => {
-        if (event.target.matches('select')) refreshStudents();
+    document.addEventListener('change', (event) => {
+        const targetForm = event.target.form || event.target.closest('form');
+        if (targetForm === studentFilters && event.target.matches('select')) {
+            resetPage();
+            refreshStudents();
+        }
     });
+
+    if (paginationContainer) {
+        paginationContainer.addEventListener('click', (event) => {
+            const pageLink = event.target.closest('.page-link[data-page]');
+            if (!pageLink) return;
+            event.preventDefault();
+            if (pageInput) pageInput.value = pageLink.dataset.page || '1';
+            refreshStudents();
+        });
+    }
 
     studentFilters.addEventListener('reset', () => {
         setTimeout(() => {
@@ -96,6 +136,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (academicStatusInput) {
                 academicStatusInput.value = activeTab?.dataset.academicStatus || 'Activo';
             }
+            resetPage();
             refreshStudents();
         }, 0);
     });

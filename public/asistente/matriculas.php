@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
+require_once __DIR__ . '/../../app/pagination.php';
 
 require_auth(['asistente', 'director', 'hiperadmin']);
 if (isset($_GET['ajax']) && $_GET['ajax'] === 'cargar_estudiante') {
@@ -174,9 +175,14 @@ $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 $error = '';
 $mensaje = '';
 $busqueda = trim($_GET['buscar'] ?? '');
+$filtroAnio = filter_var($_GET['filtro_anio'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 2020, 'max_range' => 2100]]) ?: null;
+$filtroNivelId = filter_var($_GET['filtro_nivel'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+$filtroGradoId = filter_var($_GET['filtro_grado'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+$filtroSeccionId = filter_var($_GET['filtro_seccion'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
 $puedeMatricular = has_permission('p_matricular');
 $estudianteId = null;
 $estudianteExistente = null;
+$yearOptions = $pdo->query('SELECT id, anio, activo FROM anio ORDER BY anio DESC')->fetchAll();
 $levelOptions = $pdo->query('SELECT id, nombre FROM nivel ORDER BY id')->fetchAll();
 $gradeOptions = $pdo->query(
     "SELECT g.id, n.nombre AS nivel, g.nombre AS grado, g.nivel_id, g.numero
@@ -192,6 +198,7 @@ $sectionOptions = $pdo->query(
      WHERE gs.activo = TRUE AND s.activo = TRUE
      ORDER BY s.nombre"
 )->fetchAll();
+$filterSectionOptions = $pdo->query('SELECT id, nombre FROM seccion WHERE activo = TRUE ORDER BY nombre')->fetchAll();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_permission('p_matricular');
@@ -474,7 +481,7 @@ if (isset($_GET['guardado'])) {
     $mensaje = 'Matrícula eliminada correctamente.';
 }
 
-$sql = 'SELECT m.*, a.anio AS anio, al.nombres, al.apellido_paterno, al.apellido_materno, al.dni, n.nombre AS nivel, g.numero AS grado, s.nombre AS seccion
+$sql = 'SELECT m.*, a.anio AS anio, al.nombres, al.apellido_paterno, al.apellido_materno, al.dni, n.nombre AS nivel, g.nombre AS grado_nombre, g.numero AS grado, s.nombre AS seccion
     FROM matricula m
     JOIN anio a ON a.id = m.anio_id
     JOIN estudiante al ON al.id = m.estudiante_id
@@ -483,12 +490,12 @@ $sql = 'SELECT m.*, a.anio AS anio, al.nombres, al.apellido_paterno, al.apellido
     JOIN grado g ON g.id = gs.grado_id
     JOIN seccion s ON s.id = gs.seccion_id';
 $paginaActual = max(1, (int) ($_GET['pagina'] ?? 1));
-$porPagina = 50;
+$porPagina = obtener_por_pagina();
 
-$whereSql = '';
+$conditions = [];
 $params = [];
 if ($busqueda !== '') {
-    $whereSql = " WHERE (
+    $conditions[] = "(
         al.nombres ILIKE :busqueda 
         OR al.apellido_paterno ILIKE :busqueda 
         OR al.apellido_materno ILIKE :busqueda 
@@ -523,6 +530,23 @@ if ($busqueda !== '') {
     )";
     $params['busqueda'] = "%$busqueda%";
 }
+if ($filtroAnio !== null) {
+    $conditions[] = 'a.anio = :filtro_anio';
+    $params['filtro_anio'] = $filtroAnio;
+}
+if ($filtroNivelId !== null) {
+    $conditions[] = 'm.nivel_id = :filtro_nivel';
+    $params['filtro_nivel'] = $filtroNivelId;
+}
+if ($filtroGradoId !== null) {
+    $conditions[] = 'gs.grado_id = :filtro_grado';
+    $params['filtro_grado'] = $filtroGradoId;
+}
+if ($filtroSeccionId !== null) {
+    $conditions[] = 'gs.seccion_id = :filtro_seccion';
+    $params['filtro_seccion'] = $filtroSeccionId;
+}
+$whereSql = $conditions ? ' WHERE ' . implode(' AND ', $conditions) : '';
 
 $sqlCount = 'SELECT COUNT(m.id)
     FROM matricula m
@@ -545,8 +569,8 @@ $offset = ($paginaActual - 1) * $porPagina;
 
 $sql .= $whereSql . ' ORDER BY a.anio DESC, m.id DESC LIMIT :limite OFFSET :offset';
 $stmt = $pdo->prepare($sql);
-if ($busqueda !== '') {
-    $stmt->bindValue(':busqueda', "%$busqueda%", PDO::PARAM_STR);
+foreach ($params as $key => $value) {
+    $stmt->bindValue(':' . $key, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
 }
 $stmt->bindValue(':limite', $porPagina, PDO::PARAM_INT);
 $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
@@ -599,7 +623,7 @@ $renderMatriculaRows = static function (array $rows, int $offset = 0) use ($csrf
                     ' . htmlspecialchars($matricula['nivel']) . '
                 </div>
               </td>';
-        echo '<td style="font-size: 0.96rem;">' . htmlspecialchars((string) $matricula['grado']) . '</td><td style="font-size: 0.96rem;">' . htmlspecialchars($matricula['seccion']) . '</td>';
+        echo '<td style="font-size: 0.96rem;">' . htmlspecialchars($matricula['grado_nombre'] ?? (string) $matricula['grado']) . '</td><td style="font-size: 0.96rem;">' . htmlspecialchars($matricula['seccion']) . '</td>';
         echo '<td><span class="badge bg-light text-secondary border px-2 py-1" style="font-size: 0.85rem;"><i class="bi bi-calendar-check me-1"></i>' . htmlspecialchars((string) $matricula['anio']) . '</span></td>';
         echo '<td class="text-end">
                 <div class="d-inline-flex align-items-center gap-1">
@@ -621,7 +645,34 @@ $renderMatriculaRows = static function (array $rows, int $offset = 0) use ($csrf
               </td></tr>';
     }
 };
+$paginationHtml = render_paginacion_footer([
+    'total' => $totalMatriculas,
+    'mostrados' => count($matriculas),
+    'pagina' => $paginaActual,
+    'por_pagina' => $porPagina,
+    'total_paginas' => $totalPaginas,
+    'offset' => $offset,
+    'base_url' => 'matriculas.php',
+    'query_params' => $_GET,
+    'etiqueta' => 'matrículas',
+    'form_id' => 'matriculas-filter-form',
+]);
 if (($_GET['ajax'] ?? '') === 'tabla') {
+    if (isset($_GET['con_paginacion'])) {
+        ob_start();
+        $renderMatriculaRows($matriculas, $offset);
+        $rowsHtml = ob_get_clean();
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'html' => $rowsHtml,
+            'pagination_html' => $paginationHtml,
+            'total_operaciones' => $totalMatriculas,
+            'pagina' => $paginaActual,
+            'por_pagina' => $porPagina,
+            'total_paginas' => $totalPaginas,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     header('Content-Type: text/html; charset=utf-8');
     header('X-Total-Operaciones: ' . $totalMatriculas);
     $renderMatriculaRows($matriculas, $offset);
@@ -657,7 +708,12 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
             </h1>
             <p class="text-muted mb-0 small">Registro y asignación de vacantes por nivel, grado y sección.</p>
         </div>
-        <div class="d-flex align-items-center gap-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <?php if ($puedeMatricular): ?>
+                <a href="importar_excel.php?criterio=matriculas" class="btn btn-outline-success d-inline-flex align-items-center gap-2 px-3 py-2 fw-semibold" style="border-radius: 10px;">
+                    <i class="bi bi-file-earmark-excel-fill"></i> Plantilla / Importar Excel
+                </a>
+            <?php endif; ?>
             <a href="<?= htmlspecialchars(panel_home_path()) ?>" class="btn btn-outline-secondary d-inline-flex align-items-center gap-2 px-3 py-2" style="border-radius: 10px;">
                 <i class="bi bi-arrow-left"></i> Volver al panel
             </a>
@@ -680,7 +736,23 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
         <div class="col-md-3"><label class="form-label required" for="grado_id">Grado</label><select class="form-select" id="grado_id" name="grado_id" required><option value="">Seleccionar</option><?php foreach ($gradeOptions as $option): ?><option value="<?= (int) $option['id'] ?>" data-nivel-id="<?= (int) $option['nivel_id'] ?>" data-numero="<?= (int) $option['numero'] ?>" <?= (($_POST['grado_id'] ?? '') == (string) $option['id']) ? 'selected' : '' ?>><?= htmlspecialchars($option['grado']) ?></option><?php endforeach; ?></select></div>
         <div class="col-md-3"><label class="form-label required" for="seccion_id">Sección</label><select class="form-select" id="seccion_id" name="seccion_id" required><option value="">Seleccionar</option><?php foreach ($sectionOptions as $option): ?><option value="<?= (int) $option['seccion_id'] ?>" data-grado-id="<?= (int) $option['grado_id'] ?>" data-grado-seccion-id="<?= (int) $option['grado_seccion_id'] ?>" <?= (($_POST['seccion_id'] ?? '') == (string) $option['seccion_id']) ? 'selected' : '' ?>><?= htmlspecialchars($option['seccion']) ?></option><?php endforeach; ?></select></div>
         <input type="hidden" id="grado_seccion_id" name="grado_seccion_id" value="<?= htmlspecialchars($_POST['grado_seccion_id'] ?? '') ?>">
-        <div class="col-md-2"><label class="form-label required" for="anio">Año</label><input class="form-control" id="anio" name="anio" type="number" min="2020" max="2100" value="<?= htmlspecialchars((string) ($_POST['anio'] ?? date('Y'))) ?>" required></div>
+        <div class="col-md-2">
+            <label class="form-label required" for="anio">Año</label>
+            <?php
+            $activeYears = array_values(array_filter($yearOptions, static fn (array $y): bool => !empty($y['activo'])));
+            $selectedYear = (int) ($_POST['anio'] ?? date('Y'));
+            ?>
+            <select class="form-select" id="anio" name="anio" required>
+                <?php foreach ($activeYears as $yearOpt): ?>
+                    <option value="<?= (int) $yearOpt['anio'] ?>" <?= $selectedYear === (int) $yearOpt['anio'] ? 'selected' : '' ?>>
+                        <?= (int) $yearOpt['anio'] ?>
+                    </option>
+                <?php endforeach; ?>
+                <?php if (!$activeYears): ?>
+                    <option value="<?= $selectedYear ?>" selected><?= $selectedYear ?></option>
+                <?php endif; ?>
+            </select>
+        </div>
         <div class="col-12 row g-3" id="family-contact-fields">
             <h3 class="h6 border-bottom pb-2 mt-3 fw-bold text-dark d-flex align-items-center gap-2"><i class="bi bi-people-fill text-primary"></i> Padres o contactos de emergencia</h3>
             <?php foreach ([
@@ -716,17 +788,61 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
             <h3 class="h5 mb-0 fw-bold text-dark d-flex align-items-center gap-2"><i class="bi bi-clock-history text-primary"></i> Historial de Matrículas</h3>
             <span class="badge bg-primary px-3 py-2 fs-6" id="matriculas-count-badge"><?= number_format($totalMatriculas) ?> <?= $totalMatriculas === 1 ? 'matrícula' : 'matrículas' ?></span>
         </div>
-        <form method="GET" class="row g-2 mb-3" data-live-filter data-live-target="#matriculas-rows" data-live-count-target="#matriculas-count-badge" data-live-count-singular="matrícula" data-live-count-plural="matrículas">
+        <form method="GET" id="matriculas-filter-form" class="row g-2 align-items-center mb-3" data-live-filter data-live-target="#matriculas-rows" data-live-pagination-target="#matriculas-pagination" data-live-count-target="#matriculas-count-badge" data-live-count-singular="matrícula" data-live-count-plural="matrículas">
             <input type="hidden" name="pagina" value="1">
-            <div class="col-sm-9">
+            <div class="col-lg-4 col-md-12">
                 <div class="input-group">
                     <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search"></i></span>
                     <input class="form-control border-start-0 ps-0" id="buscar" name="buscar" value="<?= htmlspecialchars($busqueda) ?>" placeholder="Buscar por DNI o nombres de estudiante, padre o apoderado...">
                 </div>
             </div>
-            <div class="col-sm-3">
-                <button class="btn btn-outline-primary w-100 d-inline-flex align-items-center justify-content-center gap-1" type="submit">
-                    <i class="bi bi-search"></i> Buscar
+            <div class="col-6 col-sm-3 col-lg-2">
+                <label class="visually-hidden" for="filtro-anio">Año</label>
+                <select class="form-select" id="filtro-anio" name="filtro_anio">
+                    <option value="">Todos los años</option>
+                    <?php foreach ($yearOptions as $yearOpt): ?>
+                        <option value="<?= (int) $yearOpt['anio'] ?>" <?= $filtroAnio === (int) $yearOpt['anio'] ? 'selected' : '' ?>>
+                            Año <?= (int) $yearOpt['anio'] ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-6 col-sm-3 col-lg-2">
+                <label class="visually-hidden" for="filtro-nivel">Nivel</label>
+                <select class="form-select" id="filtro-nivel" name="filtro_nivel">
+                    <option value="">Todos los niveles</option>
+                    <?php foreach ($levelOptions as $option): ?>
+                        <option value="<?= (int) $option['id'] ?>" <?= $filtroNivelId === (int) $option['id'] ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($option['nombre']) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-6 col-sm-3 col-lg-2">
+                <label class="visually-hidden" for="filtro-grado">Grado</label>
+                <select class="form-select" id="filtro-grado" name="filtro_grado">
+                    <option value="">Todos los grados</option>
+                    <?php foreach ($gradeOptions as $option): ?>
+                        <option value="<?= (int) $option['id'] ?>" data-nivel-id="<?= (int) $option['nivel_id'] ?>" data-nivel-nombre="<?= htmlspecialchars($option['nivel']) ?>" data-grado-nombre="<?= htmlspecialchars($option['grado']) ?>" <?= $filtroGradoId === (int) $option['id'] ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($option['nivel'] . ' - ' . $option['grado']) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-6 col-sm-3 col-lg-1">
+                <label class="visually-hidden" for="filtro-seccion">Sección</label>
+                <select class="form-select" id="filtro-seccion" name="filtro_seccion">
+                    <option value="">Sección</option>
+                    <?php foreach ($filterSectionOptions as $option): ?>
+                        <option value="<?= (int) $option['id'] ?>" <?= $filtroSeccionId === (int) $option['id'] ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($option['nombre']) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-lg-1 col-md-12">
+                <button class="btn btn-outline-secondary w-100 d-inline-flex align-items-center justify-content-center gap-1" type="reset" title="Limpiar filtros">
+                    <i class="bi bi-arrow-counterclockwise"></i>
                 </button>
             </div>
         </form>
@@ -747,60 +863,7 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
                 <tbody id="matriculas-rows"><?php $renderMatriculaRows($matriculas, $offset); ?></tbody>
             </table>
         </div>
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 p-3 border-top bg-light-subtle rounded-bottom mt-2">
-            <div class="text-muted small">
-                <?php if ($totalMatriculas > 0): ?>
-                    Mostrando <strong><?= $offset + 1 ?></strong> a <strong><?= min($offset + count($matriculas), $totalMatriculas) ?></strong> de <strong><?= number_format($totalMatriculas) ?></strong> matrículas
-                <?php else: ?>
-                    Mostrando 0 matrículas
-                <?php endif; ?>
-            </div>
-            <?php if ($totalPaginas > 1): ?>
-            <nav aria-label="Navegación de páginas">
-                <ul class="pagination pagination-sm mb-0">
-                    <?php
-                    $queryBase = $_GET;
-                    unset($queryBase['pagina'], $queryBase['ajax']);
-                    $buildPageUrl = static function (int $p) use ($queryBase): string {
-                        $params = array_merge($queryBase, ['pagina' => $p]);
-                        return 'matriculas.php?' . http_build_query($params);
-                    };
-                    ?>
-                    <li class="page-item <?= $paginaActual <= 1 ? 'disabled' : '' ?>">
-                        <a class="page-link" href="<?= $paginaActual <= 1 ? '#' : htmlspecialchars($buildPageUrl($paginaActual - 1)) ?>" aria-label="Anterior">
-                            <i class="bi bi-chevron-left"></i> Anterior
-                        </a>
-                    </li>
-                    <?php
-                    $startPage = max(1, $paginaActual - 2);
-                    $endPage = min($totalPaginas, $paginaActual + 2);
-                    if ($startPage > 1) {
-                        echo '<li class="page-item"><a class="page-link" href="' . htmlspecialchars($buildPageUrl(1)) . '">1</a></li>';
-                        if ($startPage > 2) {
-                            echo '<li class="page-item disabled"><span class="page-link">…</span></li>';
-                        }
-                    }
-                    for ($i = $startPage; $i <= $endPage; $i++):
-                    ?>
-                        <li class="page-item <?= $i === $paginaActual ? 'active' : '' ?>">
-                            <a class="page-link" href="<?= htmlspecialchars($buildPageUrl($i)) ?>"><?= $i ?></a>
-                        </li>
-                    <?php endfor; ?>
-                    <?php if ($endPage < $totalPaginas): ?>
-                        <?php if ($endPage < $totalPaginas - 1): ?>
-                            <li class="page-item disabled"><span class="page-link">…</span></li>
-                        <?php endif; ?>
-                        <li class="page-item"><a class="page-link" href="<?= htmlspecialchars($buildPageUrl($totalPaginas)) ?>"><?= $totalPaginas ?></a></li>
-                    <?php endif; ?>
-                    <li class="page-item <?= $paginaActual >= $totalPaginas ? 'disabled' : '' ?>">
-                        <a class="page-link" href="<?= $paginaActual >= $totalPaginas ? '#' : htmlspecialchars($buildPageUrl($paginaActual + 1)) ?>" aria-label="Siguiente">
-                            Siguiente <i class="bi bi-chevron-right"></i>
-                        </a>
-                    </li>
-                </ul>
-            </nav>
-            <?php endif; ?>
-        </div>
+        <div id="matriculas-pagination" class="mt-2" data-live-pagination-form="#matriculas-filter-form"><?= $paginationHtml ?></div>
     </section>
 </main>
 <script src="../assets/js/matriculas.js" defer></script>

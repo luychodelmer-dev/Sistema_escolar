@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
+require_once __DIR__ . '/../../app/pagination.php';
 
 require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
@@ -205,7 +206,7 @@ if ($seccionId !== null) {
 $whereSql = $conditions ? 'WHERE ' . implode(' AND ', $conditions) : '';
 
 $paginaActual = max(1, (int) ($_GET['pagina'] ?? 1));
-$porPagina = 50;
+$porPagina = obtener_por_pagina();
 
 $countSql = "SELECT count(*) FROM (
     SELECT DISTINCT ON (al.id) al.id
@@ -361,7 +362,34 @@ $renderEstudianteRows = static function (array $rows, int $offset = 0) use ($pue
         echo '</tr>';
     }
 };
+$paginationHtml = render_paginacion_footer([
+    'total' => $totalFiltrados,
+    'mostrados' => count($estudiantes),
+    'pagina' => $paginaActual,
+    'por_pagina' => $porPagina,
+    'total_paginas' => $totalPaginas,
+    'offset' => $offset,
+    'base_url' => 'estudiantes.php',
+    'query_params' => $_GET,
+    'etiqueta' => 'estudiantes',
+    'form_id' => 'student-filters',
+]);
 if (($_GET['ajax'] ?? '') === 'tabla') {
+    if (isset($_GET['con_paginacion'])) {
+        ob_start();
+        $renderEstudianteRows($estudiantes, $offset);
+        $rowsHtml = ob_get_clean();
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'html' => $rowsHtml,
+            'pagination_html' => $paginationHtml,
+            'total_operaciones' => $totalFiltrados,
+            'pagina' => $paginaActual,
+            'por_pagina' => $porPagina,
+            'total_paginas' => $totalPaginas,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     header('Content-Type: text/html; charset=utf-8');
     header('X-Total-Operaciones: ' . $totalFiltrados);
     $renderEstudianteRows($estudiantes, $offset);
@@ -626,60 +654,7 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
                 <tbody id="students-rows"><?php $renderEstudianteRows($estudiantes, $offset); ?></tbody>
             </table>
         </div>
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 p-3 border-top bg-light-subtle rounded-bottom">
-            <div class="text-muted small">
-                <?php if ($totalFiltrados > 0): ?>
-                    Mostrando <strong><?= $offset + 1 ?></strong> a <strong><?= min($offset + count($estudiantes), $totalFiltrados) ?></strong> de <strong><?= number_format($totalFiltrados) ?></strong> estudiantes
-                <?php else: ?>
-                    Mostrando 0 estudiantes
-                <?php endif; ?>
-            </div>
-            <?php if ($totalPaginas > 1): ?>
-            <nav aria-label="Navegación de páginas">
-                <ul class="pagination pagination-sm mb-0">
-                    <?php
-                    $queryBase = $_GET;
-                    unset($queryBase['pagina'], $queryBase['ajax']);
-                    $buildPageUrl = static function (int $p) use ($queryBase): string {
-                        $params = array_merge($queryBase, ['pagina' => $p]);
-                        return 'estudiantes.php?' . http_build_query($params);
-                    };
-                    ?>
-                    <li class="page-item <?= $paginaActual <= 1 ? 'disabled' : '' ?>">
-                        <a class="page-link" href="<?= $paginaActual <= 1 ? '#' : htmlspecialchars($buildPageUrl($paginaActual - 1)) ?>" aria-label="Anterior">
-                            <i class="bi bi-chevron-left"></i> Anterior
-                        </a>
-                    </li>
-                    <?php
-                    $startPage = max(1, $paginaActual - 2);
-                    $endPage = min($totalPaginas, $paginaActual + 2);
-                    if ($startPage > 1) {
-                        echo '<li class="page-item"><a class="page-link" href="' . htmlspecialchars($buildPageUrl(1)) . '">1</a></li>';
-                        if ($startPage > 2) {
-                            echo '<li class="page-item disabled"><span class="page-link">…</span></li>';
-                        }
-                    }
-                    for ($i = $startPage; $i <= $endPage; $i++):
-                    ?>
-                        <li class="page-item <?= $i === $paginaActual ? 'active' : '' ?>">
-                            <a class="page-link" href="<?= htmlspecialchars($buildPageUrl($i)) ?>"><?= $i ?></a>
-                        </li>
-                    <?php endfor; ?>
-                    <?php if ($endPage < $totalPaginas): ?>
-                        <?php if ($endPage < $totalPaginas - 1): ?>
-                            <li class="page-item disabled"><span class="page-link">…</span></li>
-                        <?php endif; ?>
-                        <li class="page-item"><a class="page-link" href="<?= htmlspecialchars($buildPageUrl($totalPaginas)) ?>"><?= $totalPaginas ?></a></li>
-                    <?php endif; ?>
-                    <li class="page-item <?= $paginaActual >= $totalPaginas ? 'disabled' : '' ?>">
-                        <a class="page-link" href="<?= $paginaActual >= $totalPaginas ? '#' : htmlspecialchars($buildPageUrl($paginaActual + 1)) ?>" aria-label="Siguiente">
-                            Siguiente <i class="bi bi-chevron-right"></i>
-                        </a>
-                    </li>
-                </ul>
-            </nav>
-            <?php endif; ?>
-        </div>
+        <div id="students-pagination"><?= $paginationHtml ?></div>
     </div>
 </main>
 <script id="estudiantes-config-data" type="application/json">

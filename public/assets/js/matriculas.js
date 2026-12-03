@@ -20,6 +20,55 @@ document.addEventListener('DOMContentLoaded', () => {
     let siblingSearchTimer;
     let siblingSearchRequest;
 
+    const filterForm = document.getElementById('matriculas-filter-form');
+    const filterLevelSelect = document.getElementById('filtro-nivel');
+    const filterGradeSelect = document.getElementById('filtro-grado');
+
+    if (filterLevelSelect && filterGradeSelect) {
+        const allFilterGradeOptions = Array.from(filterGradeSelect.options)
+            .filter((opt) => opt.value !== '')
+            .map((opt) => ({
+                value: opt.value,
+                nivelId: opt.dataset.nivelId || '',
+                nivelNombre: opt.dataset.nivelNombre || '',
+                gradoNombre: opt.dataset.gradoNombre || opt.textContent.trim()
+            }));
+
+        const syncFilterGrades = () => {
+            const selectedNivel = filterLevelSelect.value;
+            const currentGrade = filterGradeSelect.value;
+            filterGradeSelect.replaceChildren(new Option('Todos los grados', ''));
+
+            const matching = selectedNivel
+                ? allFilterGradeOptions.filter((opt) => opt.nivelId === selectedNivel)
+                : allFilterGradeOptions;
+
+            matching.forEach((item) => {
+                const label = selectedNivel ? item.gradoNombre : `${item.nivelNombre} - ${item.gradoNombre}`;
+                const option = new Option(label, item.value);
+                option.dataset.nivelId = item.nivelId;
+                option.dataset.nivelNombre = item.nivelNombre;
+                option.dataset.gradoNombre = item.gradoNombre;
+                if (item.value === currentGrade) {
+                    option.selected = true;
+                }
+                filterGradeSelect.add(option);
+            });
+        };
+
+        filterLevelSelect.addEventListener('change', syncFilterGrades);
+        if (filterForm) {
+            filterForm.addEventListener('reset', () => {
+                setTimeout(() => {
+                    filterLevelSelect.value = '';
+                    filterGradeSelect.value = '';
+                    syncFilterGrades();
+                }, 0);
+            });
+        }
+        syncFilterGrades();
+    }
+
     if (!estudianteIdInput || !buscarEstudianteInput) return;
 
     function clearFamilyData() {
@@ -222,28 +271,71 @@ document.addEventListener('DOMContentLoaded', () => {
     const sectionSelect = document.getElementById('seccion_id');
     const gradeSectionInput = document.getElementById('grado_seccion_id');
 
+    const allGradeOptions = gradeSelect
+        ? Array.from(gradeSelect.options)
+            .filter((opt) => opt.value !== '')
+            .map((opt) => ({
+                value: opt.value,
+                label: opt.textContent.trim(),
+                nivelId: opt.dataset.nivelId || '',
+                numero: opt.dataset.numero || ''
+            }))
+        : [];
+
+    const allSectionOptions = sectionSelect
+        ? Array.from(sectionSelect.options)
+            .filter((opt) => opt.value !== '')
+            .map((opt) => ({
+                value: opt.value,
+                label: opt.textContent.trim(),
+                gradoId: opt.dataset.gradoId || '',
+                gradoSeccionId: opt.dataset.gradoSeccionId || ''
+            }))
+        : [];
+
     const updateGrades = () => {
         if (!gradeSelect || !levelSelect) return;
-        Array.from(gradeSelect.options).forEach((option) => {
-            option.hidden = option.value !== '' && option.dataset.nivelId !== levelSelect.value;
-        });
-        if (gradeSelect.selectedOptions[0]?.hidden) {
-            gradeSelect.value = '';
+        const selectedNivel = levelSelect.value;
+        const currentValue = gradeSelect.value;
+        gradeSelect.replaceChildren(new Option(selectedNivel ? 'Seleccionar grado' : 'Primero elige un nivel', ''));
+        if (selectedNivel) {
+            allGradeOptions
+                .filter((opt) => opt.nivelId === selectedNivel)
+                .forEach((opt) => {
+                    const option = new Option(opt.label, opt.value);
+                    option.dataset.nivelId = opt.nivelId;
+                    option.dataset.numero = opt.numero;
+                    if (opt.value === currentValue) option.selected = true;
+                    gradeSelect.add(option);
+                });
         }
+        gradeSelect.disabled = !selectedNivel;
         updateSections();
     };
 
     const updateSections = () => {
         if (!sectionSelect || !gradeSelect) return;
-        Array.from(sectionSelect.options).forEach((option) => {
-            option.hidden = option.value !== '' && option.dataset.gradoId !== gradeSelect.value;
-        });
+        const selectedGrade = gradeSelect.value;
+        const currentValue = sectionSelect.value;
+        sectionSelect.replaceChildren(new Option(selectedGrade ? 'Seleccionar sección' : 'Primero elige un grado', ''));
+        if (selectedGrade) {
+            allSectionOptions
+                .filter((opt) => opt.gradoId === selectedGrade)
+                .forEach((opt) => {
+                    const option = new Option(opt.label, opt.value);
+                    option.dataset.gradoId = opt.gradoId;
+                    option.dataset.gradoSeccionId = opt.gradoSeccionId;
+                    if (opt.value === currentValue) option.selected = true;
+                    sectionSelect.add(option);
+                });
+        }
+        sectionSelect.disabled = !selectedGrade;
         const selected = sectionSelect.selectedOptions[0];
-        if (!selected || selected.hidden) {
+        if (!selected || !selected.value) {
             sectionSelect.value = '';
             if (gradeSectionInput) gradeSectionInput.value = '';
-        } else {
-            if (gradeSectionInput) gradeSectionInput.value = selected.dataset.gradoSeccionId;
+        } else if (gradeSectionInput) {
+            gradeSectionInput.value = selected.dataset.gradoSeccionId || '';
         }
     };
 

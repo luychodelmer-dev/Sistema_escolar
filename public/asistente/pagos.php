@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
+require_once __DIR__ . '/../../app/pagination.php';
 
 require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
 
@@ -627,7 +628,7 @@ if (isset($_GET['guardado'])) {
 }
 
 $paginaActual = max(1, (int) ($_GET['pagina'] ?? 1));
-$porPagina = 50;
+$porPagina = obtener_por_pagina();
 
 $whereSql = '';
 $params = [];
@@ -747,7 +748,34 @@ $renderPagoRows = static function (array $rows, int $offset = 0) use ($puedeCobr
         echo '</td></tr>';
     }
 };
+$paginationHtml = render_paginacion_footer([
+    'total' => $totalPagos,
+    'mostrados' => count($pagos),
+    'pagina' => $paginaActual,
+    'por_pagina' => $porPagina,
+    'total_paginas' => $totalPaginas,
+    'offset' => $offset,
+    'base_url' => 'pagos.php',
+    'query_params' => $_GET,
+    'etiqueta' => 'pagos',
+    'form_id' => 'pagos-filter-form',
+]);
 if (($_GET['ajax'] ?? '') === 'tabla') {
+    if (isset($_GET['con_paginacion'])) {
+        ob_start();
+        $renderPagoRows($pagos, $offset);
+        $rowsHtml = ob_get_clean();
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'html' => $rowsHtml,
+            'pagination_html' => $paginationHtml,
+            'total_operaciones' => $totalPagos,
+            'pagina' => $paginaActual,
+            'por_pagina' => $porPagina,
+            'total_paginas' => $totalPaginas,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     header('Content-Type: text/html; charset=utf-8');
     header('X-Total-Operaciones: ' . $totalPagos);
     $renderPagoRows($pagos, $offset);
@@ -830,7 +858,7 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
                 <span class="badge bg-primary px-3 py-2 fs-6" id="pagos-count-badge"><?= number_format($totalPagos) ?> <?= $totalPagos === 1 ? 'pago' : 'pagos' ?></span>
             </div>
         </div>
-        <form method="GET" class="row g-2 mb-3" data-live-filter data-live-target="#pagos-rows" data-live-count-target="#pagos-count-badge" data-live-count-singular="pago" data-live-count-plural="pagos">
+        <form method="GET" id="pagos-filter-form" class="row g-2 mb-3" data-live-filter data-live-target="#pagos-rows" data-live-pagination-target="#pagos-pagination" data-live-count-target="#pagos-count-badge" data-live-count-singular="pago" data-live-count-plural="pagos">
             <input type="hidden" name="pagina" value="1">
             <div class="col-sm-9">
                 <div class="input-group">
@@ -863,60 +891,7 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
                 <tbody id="pagos-rows"><?php $renderPagoRows($pagos, $offset); ?></tbody>
             </table>
         </div>
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 p-3 border-top bg-light-subtle rounded-bottom mt-2">
-            <div class="text-muted small">
-                <?php if ($totalPagos > 0): ?>
-                    Mostrando <strong><?= $offset + 1 ?></strong> a <strong><?= min($offset + count($pagos), $totalPagos) ?></strong> de <strong><?= number_format($totalPagos) ?></strong> pagos
-                <?php else: ?>
-                    Mostrando 0 pagos
-                <?php endif; ?>
-            </div>
-            <?php if ($totalPaginas > 1): ?>
-            <nav aria-label="Navegación de páginas">
-                <ul class="pagination pagination-sm mb-0">
-                    <?php
-                    $queryBase = $_GET;
-                    unset($queryBase['pagina'], $queryBase['ajax']);
-                    $buildPageUrl = static function (int $p) use ($queryBase): string {
-                        $params = array_merge($queryBase, ['pagina' => $p]);
-                        return 'pagos.php?' . http_build_query($params);
-                    };
-                    ?>
-                    <li class="page-item <?= $paginaActual <= 1 ? 'disabled' : '' ?>">
-                        <a class="page-link" href="<?= $paginaActual <= 1 ? '#' : htmlspecialchars($buildPageUrl($paginaActual - 1)) ?>" aria-label="Anterior">
-                            <i class="bi bi-chevron-left"></i> Anterior
-                        </a>
-                    </li>
-                    <?php
-                    $startPage = max(1, $paginaActual - 2);
-                    $endPage = min($totalPaginas, $paginaActual + 2);
-                    if ($startPage > 1) {
-                        echo '<li class="page-item"><a class="page-link" href="' . htmlspecialchars($buildPageUrl(1)) . '">1</a></li>';
-                        if ($startPage > 2) {
-                            echo '<li class="page-item disabled"><span class="page-link">…</span></li>';
-                        }
-                    }
-                    for ($i = $startPage; $i <= $endPage; $i++):
-                    ?>
-                        <li class="page-item <?= $i === $paginaActual ? 'active' : '' ?>">
-                            <a class="page-link" href="<?= htmlspecialchars($buildPageUrl($i)) ?>"><?= $i ?></a>
-                        </li>
-                    <?php endfor; ?>
-                    <?php if ($endPage < $totalPaginas): ?>
-                        <?php if ($endPage < $totalPaginas - 1): ?>
-                            <li class="page-item disabled"><span class="page-link">…</span></li>
-                        <?php endif; ?>
-                        <li class="page-item"><a class="page-link" href="<?= htmlspecialchars($buildPageUrl($totalPaginas)) ?>"><?= $totalPaginas ?></a></li>
-                    <?php endif; ?>
-                    <li class="page-item <?= $paginaActual >= $totalPaginas ? 'disabled' : '' ?>">
-                        <a class="page-link" href="<?= $paginaActual >= $totalPaginas ? '#' : htmlspecialchars($buildPageUrl($paginaActual + 1)) ?>" aria-label="Siguiente">
-                            Siguiente <i class="bi bi-chevron-right"></i>
-                        </a>
-                    </li>
-                </ul>
-            </nav>
-            <?php endif; ?>
-        </div>
+        <div id="pagos-pagination" class="mt-2" data-live-pagination-form="#pagos-filter-form"><?= $paginationHtml ?></div>
     </section>
 </main>
 <script src="../assets/js/pagos.js" defer></script>

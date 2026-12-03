@@ -2,7 +2,18 @@
     const controllers = new WeakMap();
     const timers = new WeakMap();
 
-    async function updateTable(form) {
+    function resolveForm(element) {
+        if (!element) return null;
+        const form = element.form || element.closest('form[data-live-filter]');
+        return form && form.matches('form[data-live-filter]') ? form : null;
+    }
+
+    function resetPageInput(form) {
+        const pageInput = form.querySelector('input[name="pagina"]');
+        if (pageInput) pageInput.value = '1';
+    }
+
+    async function updateTable(form, { updateHistory = true } = {}) {
         const target = document.querySelector(form.dataset.liveTarget || '');
         if (!target) return;
 
@@ -16,7 +27,11 @@
         new FormData(form).forEach((value, key) => {
             if (typeof value === 'string') url.searchParams.set(key, value);
         });
+        const historyUrl = new URL(url.toString());
         url.searchParams.set(form.dataset.liveParam || 'ajax', form.dataset.liveAction || 'tabla');
+        if (form.dataset.livePaginationTarget) {
+            url.searchParams.set('con_paginacion', '1');
+        }
         target.classList.add('is-updating');
 
         try {
@@ -32,6 +47,12 @@
             if (contentType.includes('application/json')) {
                 payload = await response.json();
                 target.innerHTML = payload.html || '';
+                if (form.dataset.livePaginationTarget && typeof payload.pagination_html === 'string') {
+                    const paginationTarget = document.querySelector(form.dataset.livePaginationTarget);
+                    if (paginationTarget) {
+                        paginationTarget.innerHTML = payload.pagination_html;
+                    }
+                }
             } else {
                 target.innerHTML = await response.text();
                 const xOps = response.headers.get('X-Total-Operaciones');
@@ -49,6 +70,12 @@
                 }
             }
 
+            if (updateHistory) {
+                historyUrl.searchParams.delete('ajax');
+                historyUrl.searchParams.delete('con_paginacion');
+                window.history.replaceState({}, '', historyUrl.toString());
+            }
+
             const eventDetail = payload || {
                 total_operaciones: target.querySelectorAll('tr[data-pago-row], tr:not([data-empty="true"])').length
             };
@@ -57,11 +84,13 @@
 
             const countTarget = document.querySelector(form.dataset.liveCountTarget || '');
             if (countTarget && !form.dataset.customMetrics) {
-                const count = Array.from(target.children).filter((row) => !row.querySelector('td[colspan]')).length;
+                const count = typeof payload?.total_operaciones === 'number' && !Number.isNaN(payload.total_operaciones)
+                    ? payload.total_operaciones
+                    : Array.from(target.children).filter((row) => !row.querySelector('td[colspan]')).length;
                 const singular = form.dataset.liveCountSingular || 'estudiante';
                 const plural = form.dataset.liveCountPlural || (singular === 'estudiante' ? 'estudiantes' : singular + 's');
                 const prefix = form.dataset.liveCountPrefix || '';
-                countTarget.textContent = `${prefix}${count} ${count === 1 ? singular : plural}`;
+                countTarget.textContent = `${prefix}${count.toLocaleString()} ${count === 1 ? singular : plural}`;
             }
         } catch (error) {
             if (error.name !== 'AbortError') console.error(error);
@@ -80,19 +109,24 @@
     }
 
     document.addEventListener('input', (event) => {
-        const form = event.target.closest('form[data-live-filter]');
-        if (form) scheduleUpdate(form);
+        const form = resolveForm(event.target);
+        if (!form) return;
+        resetPageInput(form);
+        scheduleUpdate(form);
     });
 
     document.addEventListener('change', (event) => {
-        const form = event.target.closest('form[data-live-filter]');
-        if (form) scheduleUpdate(form, true);
+        const form = resolveForm(event.target);
+        if (!form) return;
+        resetPageInput(form);
+        scheduleUpdate(form, true);
     });
 
     document.addEventListener('submit', (event) => {
         const form = event.target.closest('form[data-live-filter]');
         if (!form) return;
         event.preventDefault();
+        resetPageInput(form);
         scheduleUpdate(form, true);
     });
 
@@ -102,7 +136,21 @@
         setTimeout(() => {
             form.querySelectorAll('input:not([type="hidden"])').forEach((input) => { input.value = ''; });
             form.querySelectorAll('select').forEach((select) => { select.value = ''; });
+            resetPageInput(form);
             scheduleUpdate(form, true);
         }, 0);
+    });
+
+    document.addEventListener('click', (event) => {
+        const pageLink = event.target.closest('.page-link[data-page]');
+        if (!pageLink) return;
+        const paginationWrap = pageLink.closest('[data-live-pagination-form]');
+        if (!paginationWrap) return;
+        const form = document.querySelector(paginationWrap.dataset.livePaginationForm);
+        if (!form || !form.matches('form[data-live-filter]')) return;
+        event.preventDefault();
+        const pageInput = form.querySelector('input[name="pagina"]');
+        if (pageInput) pageInput.value = pageLink.dataset.page || '1';
+        scheduleUpdate(form, true);
     });
 })();

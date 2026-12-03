@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
+require_once __DIR__ . '/../../app/pagination.php';
 
 require_auth(['director', 'hiperadmin', 'administrador']);
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
@@ -76,7 +77,7 @@ if (is_string($tipoAccion) && in_array($tipoAccion, ['INSERT', 'UPDATE', 'DELETE
 $whereSql = $conditions ? 'WHERE ' . implode(' AND ', $conditions) : '';
 
 $paginaActual = max(1, (int) ($_GET['pagina'] ?? 1));
-$porPagina = 50;
+$porPagina = obtener_por_pagina();
 
 $sqlCount = "SELECT COUNT(a.id) FROM auditoria_movimiento a LEFT JOIN usuario u ON u.id = a.usuario_id $whereSql";
 $stmtCount = $pdo->prepare($sqlCount);
@@ -123,7 +124,34 @@ $renderRows = static function (array $rows) use ($puedeEliminarAuditoria, $csrfT
         echo '<tr><td colspan="6" class="text-center text-muted py-4">No hay movimientos para los filtros seleccionados.</td></tr>';
     }
 };
+$paginationHtml = render_paginacion_footer([
+    'total' => $totalMovimientos,
+    'mostrados' => count($movimientos),
+    'pagina' => $paginaActual,
+    'por_pagina' => $porPagina,
+    'total_paginas' => $totalPaginas,
+    'offset' => $offset,
+    'base_url' => 'auditoria.php',
+    'query_params' => $_GET,
+    'etiqueta' => 'registros',
+    'form_id' => 'audit-filters',
+]);
 if (($_GET['ajax'] ?? '') === 'tabla') {
+    if (isset($_GET['con_paginacion'])) {
+        ob_start();
+        $renderRows($movimientos);
+        $rowsHtml = ob_get_clean();
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'html' => $rowsHtml,
+            'pagination_html' => $paginationHtml,
+            'total_operaciones' => $totalMovimientos,
+            'pagina' => $paginaActual,
+            'por_pagina' => $porPagina,
+            'total_paginas' => $totalPaginas,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     header('Content-Type: text/html; charset=utf-8');
     header('X-Total-Operaciones: ' . $totalMovimientos);
     $renderRows($movimientos);
@@ -209,7 +237,7 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
             <h5 class="fw-bold mb-0 text-dark d-flex align-items-center gap-2">
                 <i class="bi bi-list-columns-reverse text-primary"></i> Historial de Movimientos
             </h5>
-            <span class="badge bg-primary px-3 py-2 fs-6"><?= number_format($totalMovimientos) ?> <?= $totalMovimientos === 1 ? 'registro' : 'registros' ?></span>
+            <span class="badge bg-primary px-3 py-2 fs-6" id="audit-count-badge"><?= number_format($totalMovimientos) ?> <?= $totalMovimientos === 1 ? 'registro' : 'registros' ?></span>
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -227,60 +255,7 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
                     <tbody id="audit-rows"><?php $renderRows($movimientos); ?></tbody>
                 </table>
             </div>
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 p-3 border-top bg-light-subtle rounded-bottom">
-                <div class="text-muted small">
-                    <?php if ($totalMovimientos > 0): ?>
-                        Mostrando <strong><?= $offset + 1 ?></strong> a <strong><?= min($offset + count($movimientos), $totalMovimientos) ?></strong> de <strong><?= number_format($totalMovimientos) ?></strong> registros
-                    <?php else: ?>
-                        Mostrando 0 registros
-                    <?php endif; ?>
-                </div>
-                <?php if ($totalPaginas > 1): ?>
-                <nav aria-label="Navegación de páginas">
-                    <ul class="pagination pagination-sm mb-0">
-                        <?php
-                        $queryBase = $_GET;
-                        unset($queryBase['pagina'], $queryBase['ajax']);
-                        $buildPageUrl = static function (int $p) use ($queryBase): string {
-                            $params = array_merge($queryBase, ['pagina' => $p]);
-                            return 'auditoria.php?' . http_build_query($params);
-                        };
-                        ?>
-                        <li class="page-item <?= $paginaActual <= 1 ? 'disabled' : '' ?>">
-                            <a class="page-link" href="<?= $paginaActual <= 1 ? '#' : htmlspecialchars($buildPageUrl($paginaActual - 1)) ?>" aria-label="Anterior">
-                                <i class="bi bi-chevron-left"></i> Anterior
-                            </a>
-                        </li>
-                        <?php
-                        $startPage = max(1, $paginaActual - 2);
-                        $endPage = min($totalPaginas, $paginaActual + 2);
-                        if ($startPage > 1) {
-                            echo '<li class="page-item"><a class="page-link" href="' . htmlspecialchars($buildPageUrl(1)) . '">1</a></li>';
-                            if ($startPage > 2) {
-                                echo '<li class="page-item disabled"><span class="page-link">…</span></li>';
-                            }
-                        }
-                        for ($i = $startPage; $i <= $endPage; $i++):
-                        ?>
-                            <li class="page-item <?= $i === $paginaActual ? 'active' : '' ?>">
-                                <a class="page-link" href="<?= htmlspecialchars($buildPageUrl($i)) ?>"><?= $i ?></a>
-                            </li>
-                        <?php endfor; ?>
-                        <?php if ($endPage < $totalPaginas): ?>
-                            <?php if ($endPage < $totalPaginas - 1): ?>
-                                <li class="page-item disabled"><span class="page-link">…</span></li>
-                            <?php endif; ?>
-                            <li class="page-item"><a class="page-link" href="<?= htmlspecialchars($buildPageUrl($totalPaginas)) ?>"><?= $totalPaginas ?></a></li>
-                        <?php endif; ?>
-                        <li class="page-item <?= $paginaActual >= $totalPaginas ? 'disabled' : '' ?>">
-                            <a class="page-link" href="<?= $paginaActual >= $totalPaginas ? '#' : htmlspecialchars($buildPageUrl($paginaActual + 1)) ?>" aria-label="Siguiente">
-                                Siguiente <i class="bi bi-chevron-right"></i>
-                            </a>
-                        </li>
-                    </ul>
-                </nav>
-                <?php endif; ?>
-            </div>
+            <div id="audit-pagination"><?= $paginationHtml ?></div>
         </div>
     </section>
 </main>

@@ -4,9 +4,16 @@
 document.addEventListener('DOMContentLoaded', () => {
     const auditFilters = document.getElementById('audit-filters');
     const auditRows = document.getElementById('audit-rows');
+    const auditPagination = document.getElementById('audit-pagination');
+    const auditCountBadge = document.getElementById('audit-count-badge');
     const activitySummary = document.getElementById('activitySummary');
+    const pageInput = auditFilters?.querySelector('input[name="pagina"]');
     let auditRequest;
     let auditTimer;
+
+    function resetPage() {
+        if (pageInput) pageInput.value = '1';
+    }
 
     async function loadActivityChart() {
         const canvas = document.getElementById('activityChart');
@@ -56,14 +63,30 @@ document.addEventListener('DOMContentLoaded', () => {
         auditRequest?.abort();
         auditRequest = new AbortController();
         const query = new URLSearchParams(new FormData(auditFilters));
+        const historyQuery = new URLSearchParams(query);
         query.set('ajax', 'tabla');
+        query.set('con_paginacion', '1');
         try {
             const response = await fetch(`auditoria.php?${query}`, {
-                headers: { Accept: 'text/html' },
+                headers: { Accept: 'application/json, text/html' },
                 signal: auditRequest.signal
             });
             if (!response.ok) throw new Error('No se pudo actualizar la auditoría.');
-            auditRows.innerHTML = await response.text();
+            const contentType = response.headers.get('content-type') || '';
+            if (contentType.includes('application/json')) {
+                const payload = await response.json();
+                auditRows.innerHTML = payload.html || '';
+                if (auditPagination && typeof payload.pagination_html === 'string') {
+                    auditPagination.innerHTML = payload.pagination_html;
+                }
+                if (auditCountBadge && typeof payload.total_operaciones === 'number') {
+                    const n = payload.total_operaciones;
+                    auditCountBadge.textContent = `${n.toLocaleString()} ${n === 1 ? 'registro' : 'registros'}`;
+                }
+            } else {
+                auditRows.innerHTML = await response.text();
+            }
+            window.history.replaceState({}, '', `auditoria.php?${historyQuery}`);
         } catch (error) {
             if (error.name !== 'AbortError') {
                 auditRows.innerHTML = '<tr><td colspan="6" class="text-danger text-center">Error al cargar los registros.</td></tr>';
@@ -76,9 +99,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (auditFilters) {
         auditFilters.addEventListener('input', () => {
+            resetPage();
             clearTimeout(auditTimer);
             auditTimer = setTimeout(refreshAudit, 250);
         });
-        auditFilters.addEventListener('change', refreshAudit);
+        document.addEventListener('change', (event) => {
+            const targetForm = event.target.form || event.target.closest('form');
+            if (targetForm === auditFilters) {
+                resetPage();
+                refreshAudit();
+            }
+        });
+    }
+
+    if (auditPagination) {
+        auditPagination.addEventListener('click', (event) => {
+            const pageLink = event.target.closest('.page-link[data-page]');
+            if (!pageLink) return;
+            event.preventDefault();
+            if (pageInput) pageInput.value = pageLink.dataset.page || '1';
+            refreshAudit();
+        });
     }
 });

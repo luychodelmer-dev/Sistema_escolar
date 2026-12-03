@@ -7,6 +7,7 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once '../../config/database.php';
 require_once '../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
+require_once __DIR__ . '/../../app/pagination.php';
 
 // Validar seguridad (ajusta esto si tu auth.php lo maneja distinto)
 require_auth(['asistente', 'director']);
@@ -348,7 +349,7 @@ $countStmt->execute($params);
 $totalApoderadosFiltrados = (int) $countStmt->fetchColumn();
 
 $paginaActual = max(1, (int) ($_GET['pagina'] ?? 1));
-$porPagina = 50;
+$porPagina = obtener_por_pagina();
 $totalPaginas = max(1, (int) ceil($totalApoderadosFiltrados / $porPagina));
 if ($paginaActual > $totalPaginas) {
     $paginaActual = $totalPaginas;
@@ -557,7 +558,34 @@ $renderApoderados = static function (array $rows, int $offset = 0) use ($puedeEd
         echo '</td></tr>';
     }
 };
+$paginationHtml = render_paginacion_footer([
+    'total' => $totalApoderadosFiltrados,
+    'mostrados' => count($apoderados),
+    'pagina' => $paginaActual,
+    'por_pagina' => $porPagina,
+    'total_paginas' => $totalPaginas,
+    'offset' => $offset,
+    'base_url' => 'padres.php',
+    'query_params' => $_GET,
+    'etiqueta' => 'apoderados',
+    'form_id' => 'apoderados-filter-form',
+]);
 if (($_GET['ajax'] ?? '') === 'tabla') {
+    if (isset($_GET['con_paginacion'])) {
+        ob_start();
+        $renderApoderados($apoderados, $offset);
+        $rowsHtml = ob_get_clean();
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'html' => $rowsHtml,
+            'pagination_html' => $paginationHtml,
+            'total_operaciones' => $totalApoderadosFiltrados,
+            'pagina' => $paginaActual,
+            'por_pagina' => $porPagina,
+            'total_paginas' => $totalPaginas,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     header('Content-Type: text/html; charset=utf-8');
     header('X-Total-Operaciones: ' . $totalApoderadosFiltrados);
     $renderApoderados($apoderados, $offset);
@@ -730,7 +758,7 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
 
         <!-- Barra de Búsqueda y Filtros -->
         <div class="filter-card p-3 mb-4">
-            <form method="GET" class="row g-2 align-items-center" data-live-filter data-live-target="#apoderados-rows" data-live-count-target="#apoderados-count-badge" data-live-count-prefix="Mostrando " data-live-count-singular="apoderado" data-live-count-plural="apoderados">
+            <form method="GET" id="apoderados-filter-form" class="row g-2 align-items-center" data-live-filter data-live-target="#apoderados-rows" data-live-pagination-target="#apoderados-pagination" data-live-count-target="#apoderados-count-badge" data-live-count-prefix="Mostrando " data-live-count-singular="apoderado" data-live-count-plural="apoderados">
                 <input type="hidden" name="pagina" value="1">
                 <div class="col-lg-4 col-md-12">
                     <div class="input-group">
@@ -791,60 +819,7 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
                     <tbody id="apoderados-rows"><?php $renderApoderados($apoderados, $offset); ?></tbody>
                 </table>
             </div>
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 p-3 border-top bg-light-subtle rounded-bottom">
-                <div class="text-muted small">
-                    <?php if ($totalApoderadosFiltrados > 0): ?>
-                        Mostrando <strong><?= $offset + 1 ?></strong> a <strong><?= min($offset + count($apoderados), $totalApoderadosFiltrados) ?></strong> de <strong><?= number_format($totalApoderadosFiltrados) ?></strong> apoderados
-                    <?php else: ?>
-                        Mostrando 0 apoderados
-                    <?php endif; ?>
-                </div>
-                <?php if ($totalPaginas > 1): ?>
-                <nav aria-label="Navegación de páginas">
-                    <ul class="pagination pagination-sm mb-0">
-                        <?php
-                        $queryBase = $_GET;
-                        unset($queryBase['pagina'], $queryBase['ajax']);
-                        $buildPageUrl = static function (int $p) use ($queryBase): string {
-                            $params = array_merge($queryBase, ['pagina' => $p]);
-                            return 'padres.php?' . http_build_query($params);
-                        };
-                        ?>
-                        <li class="page-item <?= $paginaActual <= 1 ? 'disabled' : '' ?>">
-                            <a class="page-link" href="<?= $paginaActual <= 1 ? '#' : htmlspecialchars($buildPageUrl($paginaActual - 1)) ?>" aria-label="Anterior">
-                                <i class="bi bi-chevron-left"></i> Anterior
-                            </a>
-                        </li>
-                        <?php
-                        $startPage = max(1, $paginaActual - 2);
-                        $endPage = min($totalPaginas, $paginaActual + 2);
-                        if ($startPage > 1) {
-                            echo '<li class="page-item"><a class="page-link" href="' . htmlspecialchars($buildPageUrl(1)) . '">1</a></li>';
-                            if ($startPage > 2) {
-                                echo '<li class="page-item disabled"><span class="page-link">…</span></li>';
-                            }
-                        }
-                        for ($i = $startPage; $i <= $endPage; $i++):
-                        ?>
-                            <li class="page-item <?= $i === $paginaActual ? 'active' : '' ?>">
-                                <a class="page-link" href="<?= htmlspecialchars($buildPageUrl($i)) ?>"><?= $i ?></a>
-                            </li>
-                        <?php endfor; ?>
-                        <?php if ($endPage < $totalPaginas): ?>
-                            <?php if ($endPage < $totalPaginas - 1): ?>
-                                <li class="page-item disabled"><span class="page-link">…</span></li>
-                            <?php endif; ?>
-                            <li class="page-item"><a class="page-link" href="<?= htmlspecialchars($buildPageUrl($totalPaginas)) ?>"><?= $totalPaginas ?></a></li>
-                        <?php endif; ?>
-                        <li class="page-item <?= $paginaActual >= $totalPaginas ? 'disabled' : '' ?>">
-                            <a class="page-link" href="<?= $paginaActual >= $totalPaginas ? '#' : htmlspecialchars($buildPageUrl($paginaActual + 1)) ?>" aria-label="Siguiente">
-                                Siguiente <i class="bi bi-chevron-right"></i>
-                            </a>
-                        </li>
-                    </ul>
-                </nav>
-                <?php endif; ?>
-            </div>
+            <div id="apoderados-pagination" data-live-pagination-form="#apoderados-filter-form"><?= $paginationHtml ?></div>
         </div>
     </main>
 
