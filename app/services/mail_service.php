@@ -149,20 +149,69 @@ function mask_person_name(string $fullName): string
 }
 
 /**
- * Asegura la columna telefono y su índice único parcial en la tabla usuario.
+ * Asegura la columna telefono, campos de verificación y tabla verificacion_contacto.
  */
 function asegurar_columna_telefono_usuario(PDO $pdo): void
 {
     try {
-        $pdo->exec('ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono VARCHAR(20)');
-        $pdo->exec(
-            "CREATE UNIQUE INDEX IF NOT EXISTS usuario_telefono_unique
-             ON usuario (telefono)
-             WHERE telefono IS NOT NULL AND telefono <> ''"
-        );
+        $pdo->exec(<<<'SQL'
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono VARCHAR(20);
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS correo_verificado BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS correo_verificado_en TIMESTAMP;
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono_verificado BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono_verificado_en TIMESTAMP;
+CREATE UNIQUE INDEX IF NOT EXISTS usuario_telefono_unique
+    ON usuario (telefono)
+    WHERE telefono IS NOT NULL AND telefono <> '';
+CREATE TABLE IF NOT EXISTS verificacion_contacto (
+    id BIGSERIAL PRIMARY KEY,
+    usuario_id BIGINT NOT NULL REFERENCES usuario(id) ON DELETE CASCADE,
+    tipo VARCHAR(20) NOT NULL CHECK (tipo IN ('correo', 'telefono')),
+    destino VARCHAR(150) NOT NULL,
+    codigo VARCHAR(10) NOT NULL,
+    token VARCHAR(64) NOT NULL UNIQUE,
+    canal VARCHAR(30) NOT NULL DEFAULT 'correo',
+    estado VARCHAR(20) NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'verificado', 'expirado', 'cancelado')),
+    intentos_fallidos INT NOT NULL DEFAULT 0,
+    creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expira_en TIMESTAMP NOT NULL,
+    verificado_en TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_verificacion_contacto_usuario ON verificacion_contacto(usuario_id, tipo, estado);
+CREATE INDEX IF NOT EXISTS idx_verificacion_contacto_token ON verificacion_contacto(token);
+SQL);
     } catch (Throwable) {
-        // Ya creada o índice preexistente
+        // Estructura ya actualizada
     }
+}
+
+/**
+ * Indica si existe un proveedor de SMS o WhatsApp Cloud API configurado.
+ */
+function is_sms_service_configured(): bool
+{
+    $hasTwilio = get_mail_env('TWILIO_ACCOUNT_SID') !== ''
+        && get_mail_env('TWILIO_AUTH_TOKEN') !== ''
+        && get_mail_env('TWILIO_FROM_NUMBER') !== '';
+    $hasWhatsApp = get_mail_env('WHATSAPP_ACCESS_TOKEN') !== ''
+        && get_mail_env('WHATSAPP_PHONE_NUMBER_ID') !== '';
+    return $hasTwilio || $hasWhatsApp;
+}
+
+/**
+ * Formatea un teléfono nacional (9 dígitos) o internacional al formato E.164 (+51...).
+ */
+function format_phone_e164(string $phone): string
+{
+    $digits = preg_replace('/\D+/', '', trim($phone)) ?? '';
+    if (strlen($digits) === 9 && str_starts_with($digits, '9')) {
+        $prefix = get_mail_env('SMS_DEFAULT_COUNTRY_CODE', '+51');
+        return rtrim($prefix, ' ') . $digits;
+    }
+    if ($digits === '') {
+        return '';
+    }
+    return '+' . $digits;
 }
 
 /**
@@ -222,33 +271,13 @@ function mail_http_post_json(string $url, array $headers, array $payload): array
 }
 
 /**
- * Envía el código de verificación y enlace seguro de recuperación de contraseña.
+ * Envía un correo HTML mediante Resend o Brevo (API HTTP sin dependencias externas).
  */
-function send_recovery_email(string $toEmail, string $toName, string $code, string $resetUrl, int $expiresMinutes = 15): array
+function send_email_message(string $toEmail, string $toName, string $subject, string $html): array
 {
     $resendKey = get_mail_env('RESEND_API_KEY');
     $brevoKey  = get_mail_env('BREVO_API_KEY');
     $fromName  = get_mail_env('MAIL_FROM_NAME', 'I.E. Divino Maestro');
-    $safeName  = htmlspecialchars($toName, ENT_QUOTES, 'UTF-8');
-    $safeCode  = htmlspecialchars($code, ENT_QUOTES, 'UTF-8');
-    $safeUrl   = htmlspecialchars($resetUrl, ENT_QUOTES, 'UTF-8');
-
-    $subject = 'Código de recuperación de contraseña - I.E. Divino Maestro';
-    $html = <<<HTML
-<div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; color: #1e293b;">
-    <h2 style="margin-top: 0; color: #1261a0;">Recuperación de Contraseña</h2>
-    <p>Hola <strong>{$safeName}</strong>,</p>
-    <p>Recibimos una solicitud para restablecer tu contraseña en el Sistema Escolar. Utiliza el siguiente código de autorización (válido por <strong>{$expiresMinutes} minutos</strong>):</p>
-    <div style="margin: 20px 0; padding: 14px; background: #f1f5f9; border-radius: 8px; text-align: center; font-size: 26px; font-weight: bold; letter-spacing: 6px; font-family: monospace; color: #0f172a;">
-        {$safeCode}
-    </div>
-    <p>También puedes continuar directamente desde este enlace seguro:</p>
-    <p style="text-align: center; margin: 20px 0;">
-        <a href="{$safeUrl}" style="display: inline-block; padding: 10px 20px; background: #1264f5; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold;">Restablecer Contraseña</a>
-    </p>
-    <p style="font-size: 12px; color: #64748b;">Si tú no solicitaste este cambio, puedes ignorar este mensaje. Tu contraseña actual seguirá intacta.</p>
-</div>
-HTML;
 
     if ($resendKey !== '') {
         $fromEmail = get_mail_env('MAIL_FROM', 'onboarding@resend.dev');
@@ -295,4 +324,131 @@ HTML;
     }
 
     return ['ok' => false, 'error' => 'No hay proveedor de correo configurado.'];
+}
+
+/**
+ * Envía el código de verificación y enlace seguro de recuperación de contraseña.
+ */
+function send_recovery_email(string $toEmail, string $toName, string $code, string $resetUrl, int $expiresMinutes = 15): array
+{
+    $safeName = htmlspecialchars($toName, ENT_QUOTES, 'UTF-8');
+    $safeCode = htmlspecialchars($code, ENT_QUOTES, 'UTF-8');
+    $safeUrl  = htmlspecialchars($resetUrl, ENT_QUOTES, 'UTF-8');
+
+    $subject = 'Código de recuperación de contraseña - I.E. Divino Maestro';
+    $html = <<<HTML
+<div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; color: #1e293b;">
+    <h2 style="margin-top: 0; color: #1261a0;">Recuperación de Contraseña</h2>
+    <p>Hola <strong>{$safeName}</strong>,</p>
+    <p>Recibimos una solicitud para restablecer tu contraseña en el Sistema Escolar. Utiliza el siguiente código de autorización (válido por <strong>{$expiresMinutes} minutos</strong>):</p>
+    <div style="margin: 20px 0; padding: 14px; background: #f1f5f9; border-radius: 8px; text-align: center; font-size: 26px; font-weight: bold; letter-spacing: 6px; font-family: monospace; color: #0f172a;">
+        {$safeCode}
+    </div>
+    <p>También puedes continuar directamente desde este enlace seguro:</p>
+    <p style="text-align: center; margin: 20px 0;">
+        <a href="{$safeUrl}" style="display: inline-block; padding: 10px 20px; background: #1264f5; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold;">Restablecer Contraseña</a>
+    </p>
+    <p style="font-size: 12px; color: #64748b;">Si tú no solicitaste este cambio, puedes ignorar este mensaje. Tu contraseña actual seguirá intacta.</p>
+</div>
+HTML;
+
+    return send_email_message($toEmail, $toName, $subject, $html);
+}
+
+/**
+ * Envía el código de verificación de propiedad del correo electrónico del usuario.
+ */
+function send_contact_verification_email(string $toEmail, string $toName, string $code, string $verifyUrl, int $expiresMinutes = 15): array
+{
+    $safeName = htmlspecialchars($toName, ENT_QUOTES, 'UTF-8');
+    $safeCode = htmlspecialchars($code, ENT_QUOTES, 'UTF-8');
+    $safeUrl  = htmlspecialchars($verifyUrl, ENT_QUOTES, 'UTF-8');
+
+    $subject = 'Verifica tu correo electrónico - I.E. Divino Maestro';
+    $html = <<<HTML
+<div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; color: #1e293b;">
+    <h2 style="margin-top: 0; color: #0f766e;">Verificación de Correo Electrónico</h2>
+    <p>Hola <strong>{$safeName}</strong>,</p>
+    <p>Para confirmar que este correo institucional/real te pertenece, ingresa el siguiente código de verificación (válido por <strong>{$expiresMinutes} minutos</strong>):</p>
+    <div style="margin: 20px 0; padding: 14px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; text-align: center; font-size: 26px; font-weight: bold; letter-spacing: 6px; font-family: monospace; color: #166534;">
+        {$safeCode}
+    </div>
+    <p>O haz clic directamente en el siguiente botón para verificarlo en un paso:</p>
+    <p style="text-align: center; margin: 20px 0;">
+        <a href="{$safeUrl}" style="display: inline-block; padding: 10px 20px; background: #059669; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold;">Confirmar mi Correo</a>
+    </p>
+    <p style="font-size: 12px; color: #64748b;">I.E. Divino Maestro · Seguridad de Cuentas Escolares.</p>
+</div>
+HTML;
+
+    return send_email_message($toEmail, $toName, $subject, $html);
+}
+
+/**
+ * Envía un código OTP por SMS (Twilio) o WhatsApp Cloud API si el proveedor está configurado.
+ */
+function send_phone_verification_code(string $phone, string $toName, string $code, string $proposito = 'verificación'): array
+{
+    $e164 = format_phone_e164($phone);
+    if ($e164 === '') {
+        return ['ok' => false, 'error' => 'Número de teléfono inválido.'];
+    }
+
+    $message = "I.E. Divino Maestro: Tu código de {$proposito} para {$toName} es {$code}. Válido por 15 minutos.";
+
+    $waToken = get_mail_env('WHATSAPP_ACCESS_TOKEN');
+    $waPhoneId = get_mail_env('WHATSAPP_PHONE_NUMBER_ID');
+    if ($waToken !== '' && $waPhoneId !== '') {
+        $res = mail_http_post_json(
+            "https://graph.facebook.com/v19.0/{$waPhoneId}/messages",
+            [
+                'Authorization: Bearer ' . $waToken,
+                'Content-Type: application/json',
+            ],
+            [
+                'messaging_product' => 'whatsapp',
+                'to' => ltrim($e164, '+'),
+                'type' => 'text',
+                'text' => ['body' => $message],
+            ]
+        );
+        return $res['ok']
+            ? ['ok' => true, 'canal' => 'whatsapp', 'error' => '']
+            : ['ok' => false, 'canal' => 'whatsapp', 'error' => $res['error'] ?? ('WhatsApp HTTP ' . ($res['status'] ?? 0))];
+    }
+
+    $sid = get_mail_env('TWILIO_ACCOUNT_SID');
+    $token = get_mail_env('TWILIO_AUTH_TOKEN');
+    $from = get_mail_env('TWILIO_FROM_NUMBER');
+    if ($sid !== '' && $token !== '' && $from !== '') {
+        if (!function_exists('curl_init')) {
+            return ['ok' => false, 'canal' => 'sms', 'error' => 'Se requiere cURL para enviar SMS con Twilio.'];
+        }
+        $ch = curl_init("https://api.twilio.com/2010-04-01/Accounts/{$sid}/Messages.json");
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_USERPWD        => "{$sid}:{$token}",
+            CURLOPT_POSTFIELDS     => http_build_query([
+                'From' => $from,
+                'To'   => $e164,
+                'Body' => $message,
+            ]),
+            CURLOPT_TIMEOUT        => 10,
+            CURLOPT_CONNECTTIMEOUT => 5,
+        ]);
+        $response = curl_exec($ch);
+        $status   = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr  = curl_error($ch);
+        unset($ch);
+
+        if ($response === false) {
+            return ['ok' => false, 'canal' => 'sms', 'error' => $curlErr ?: 'Error de red al enviar SMS.'];
+        }
+        return ($status >= 200 && $status < 300)
+            ? ['ok' => true, 'canal' => 'sms', 'error' => '']
+            : ['ok' => false, 'canal' => 'sms', 'error' => 'Twilio HTTP ' . $status];
+    }
+
+    return ['ok' => false, 'canal' => 'none', 'error' => 'No hay proveedor de SMS o WhatsApp configurado.'];
 }

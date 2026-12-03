@@ -77,9 +77,34 @@ function render_app_header(string $homePath, string $logoutPath, string $activeM
 
     $urlPermisos       = $dirPrefix . 'permisos.php';
     $urlAuditoria      = $dirPrefix . 'auditoria.php';
+    $urlVerificar      = $prefix . 'verificar_contacto.php';
 
     $logoImg = '../assets/images/logo-institucion.jpg.jpg';
     $userImg = '../assets/images/imagen-directora.jpg.png';
+
+    $contactoPendiente = false;
+    global $pdo;
+    if (isset($pdo) && !empty($_SESSION['user_id'])) {
+        static $verifCache = [];
+        $uidHeader = (int) $_SESSION['user_id'];
+        if (!isset($verifCache[$uidHeader])) {
+            try {
+                $vStmt = $pdo->prepare('SELECT COALESCE(correo_verificado, FALSE) AS cv, COALESCE(telefono_verificado, FALSE) AS tv, telefono FROM usuario WHERE id = :id LIMIT 1');
+                $vStmt->execute(['id' => $uidHeader]);
+                $vRow = $vStmt->fetch();
+                if ($vRow) {
+                    $cv = ($vRow['cv'] === true || $vRow['cv'] === 't' || $vRow['cv'] === 1 || $vRow['cv'] === '1');
+                    $tv = ($vRow['tv'] === true || $vRow['tv'] === 't' || $vRow['tv'] === 1 || $vRow['tv'] === '1');
+                    $verifCache[$uidHeader] = (!$cv || !$tv || empty($vRow['telefono']));
+                } else {
+                    $verifCache[$uidHeader] = false;
+                }
+            } catch (Throwable) {
+                $verifCache[$uidHeader] = false;
+            }
+        }
+        $contactoPendiente = $verifCache[$uidHeader];
+    }
     ?>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -220,6 +245,14 @@ function render_app_header(string $homePath, string $logoutPath, string $activeM
                 <a href="<?= htmlspecialchars($urlPanel) ?>" class="user-dropdown-item">
                     <i class="bi bi-house-door text-muted"></i>
                     <span>Panel Principal</span>
+                </a>
+                <a href="<?= htmlspecialchars($urlVerificar) ?>" class="user-dropdown-item d-flex align-items-center justify-content-between">
+                    <span><i class="bi bi-shield-check text-primary me-1"></i> Verificar Correo y Celular</span>
+                    <?php if ($contactoPendiente): ?>
+                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 0.68rem;">Pendiente</span>
+                    <?php else: ?>
+                        <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.68rem;">OK</span>
+                    <?php endif; ?>
                 </a>
                 <?php if (in_array($role, ['director', 'hiperadmin'], true)): ?>
                 <a href="<?= htmlspecialchars($urlAuditoria) ?>" class="user-dropdown-item">

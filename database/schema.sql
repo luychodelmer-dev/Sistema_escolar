@@ -5,6 +5,10 @@ CREATE TABLE IF NOT EXISTS usuario (
     nombres VARCHAR(150) NOT NULL,
     correo VARCHAR(150) NOT NULL UNIQUE,
     telefono VARCHAR(20),
+    correo_verificado BOOLEAN NOT NULL DEFAULT FALSE,
+    correo_verificado_en TIMESTAMP,
+    telefono_verificado BOOLEAN NOT NULL DEFAULT FALSE,
+    telefono_verificado_en TIMESTAMP,
     password_hash VARCHAR(255) NOT NULL,
     rol VARCHAR(20) NOT NULL CHECK (rol IN ('director', 'asistente', 'hiperadmin')),
     estado BOOLEAN NOT NULL DEFAULT TRUE,
@@ -15,7 +19,28 @@ CREATE TABLE IF NOT EXISTS usuario (
     actualizado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono VARCHAR(20);
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS correo_verificado BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS correo_verificado_en TIMESTAMP;
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono_verificado BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono_verificado_en TIMESTAMP;
 CREATE UNIQUE INDEX IF NOT EXISTS usuario_telefono_unique ON usuario (telefono) WHERE telefono IS NOT NULL AND telefono <> '';
+
+CREATE TABLE IF NOT EXISTS verificacion_contacto (
+    id BIGSERIAL PRIMARY KEY,
+    usuario_id BIGINT NOT NULL REFERENCES usuario(id) ON DELETE CASCADE,
+    tipo VARCHAR(20) NOT NULL CHECK (tipo IN ('correo', 'telefono')),
+    destino VARCHAR(150) NOT NULL,
+    codigo VARCHAR(10) NOT NULL,
+    token VARCHAR(64) NOT NULL UNIQUE,
+    canal VARCHAR(30) NOT NULL DEFAULT 'correo',
+    estado VARCHAR(20) NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'verificado', 'expirado', 'cancelado')),
+    intentos_fallidos INT NOT NULL DEFAULT 0,
+    creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expira_en TIMESTAMP NOT NULL,
+    verificado_en TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_verificacion_contacto_usuario ON verificacion_contacto(usuario_id, tipo, estado);
+CREATE INDEX IF NOT EXISTS idx_verificacion_contacto_token ON verificacion_contacto(token);
 
 CREATE TABLE IF NOT EXISTS solicitud_reseteo_password (
     id BIGSERIAL PRIMARY KEY,

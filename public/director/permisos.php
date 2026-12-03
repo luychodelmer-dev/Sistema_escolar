@@ -3,6 +3,7 @@ require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
 require_once __DIR__ . '/../../app/services/mail_service.php';
+require_once __DIR__ . '/../../app/services/verification_service.php';
 
 require_director();
 asegurar_columna_telefono_usuario($pdo);
@@ -188,7 +189,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $syncPermisos($usuarioId);
                 $pdo->commit();
                 registrar_auditoria('asistente_creado', "Asistente creado: {$nombres} ({$correo}, Tel: {$telefono}).");
-                $mensaje = 'Asistente creado correctamente con correo real y teléfono vinculado.';
+                $verifMsg = '';
+                if (is_email_service_configured()) {
+                    $envioVerif = solicitar_verificacion_contacto($pdo, ['id' => $usuarioId, 'nombres' => $nombres, 'correo' => $correo, 'telefono' => $telefono], 'correo');
+                    if ($envioVerif['ok']) {
+                        $verifMsg = ' Se envió un correo de confirmación al usuario.';
+                    }
+                }
+                $mensaje = 'Asistente creado correctamente con correo real y teléfono vinculado.' . $verifMsg;
             } else {
                 if (!$usuarioId) {
                     throw new RuntimeException('Asistente inválido.');
@@ -251,7 +259,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $esPropiaCuenta = ($usuarioId === (int) ($_SESSION['user_id'] ?? 0));
-            $targetStmt = $pdo->prepare("SELECT id, nombres, rol FROM usuario WHERE id = :id");
+            $targetStmt = $pdo->prepare("SELECT id, nombres, correo, telefono, rol FROM usuario WHERE id = :id");
             $targetStmt->execute(['id' => $usuarioId]);
             $targetUser = $targetStmt->fetch();
             if (!$targetUser || (!$esPropiaCuenta && $targetUser['rol'] !== 'asistente')) {
@@ -270,10 +278,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Ese número de teléfono ya está vinculado a otro usuario.');
             }
 
-            $upd = $pdo->prepare('UPDATE usuario SET correo = :correo, telefono = :telefono, actualizado_en = CURRENT_TIMESTAMP WHERE id = :id');
-            $upd->execute(['correo' => $correo, 'telefono' => $telefono, 'id' => $usuarioId]);
+            $cambioCorreo = strtolower(trim((string) ($targetUser['correo'] ?? ''))) !== strtolower($correo);
+            $cambioTel = normalize_phone_number((string) ($targetUser['telefono'] ?? '')) !== $telefono;
+
+            $upd = $pdo->prepare(
+                'UPDATE usuario
+                 SET correo = :correo,
+                     telefono = :telefono,
+                     correo_verificado = CASE WHEN :cambio_correo THEN FALSE ELSE correo_verificado END,
+                     correo_verificado_en = CASE WHEN :cambio_correo THEN NULL ELSE correo_verificado_en END,
+                     telefono_verificado = CASE WHEN :cambio_tel THEN FALSE ELSE telefono_verificado END,
+                     telefono_verificado_en = CASE WHEN :cambio_tel THEN NULL ELSE telefono_verificado_en END,
+                     actualizado_en = CURRENT_TIMESTAMP
+                 WHERE id = :id'
+            );
+            $upd->bindValue(':correo', $correo);
+            $upd->bindValue(':telefono', $telefono);
+            $upd->bindValue(':cambio_correo', $cambioCorreo, PDO::PARAM_BOOL);
+            $upd->bindValue(':cambio_tel', $cambioTel, PDO::PARAM_BOOL);
+            $upd->bindValue(':id', $usuarioId, PDO::PARAM_INT);
+            $upd->execute();
+
+            if ($cambioCorreo) {
+                $pdo->prepare("UPDATE verificacion_contacto SET estado = 'cancelado' WHERE usuario_id = :id AND tipo = 'correo' AND estado = 'pendiente'")
+                    ->execute(['id' => $usuarioId]);
+            }
+            if ($cambioTel) {
+                $pdo->prepare("UPDATE verificacion_contacto SET estado = 'cancelado' WHERE usuario_id = :id AND tipo = 'telefono' AND estado = 'pendiente'")
+                    ->execute(['id' => $usuarioId]);
+            }
+
             registrar_auditoria('actualizar_contacto_usuario', "Actualizó correo ({$correo}) y teléfono ({$telefono}) de {$targetUser['nombres']}.", $usuarioId);
             $mensaje = "Correo real y teléfono vinculados actualizados para {$targetUser['nombres']}.";
+        } elseif ($action === 'aprobar_verif_telefono') {
+            $verifId = filter_var($_POST['verificacion_id'] ?? 0, FILTER_VALIDATE_INT);
+            if ($verifId) {
+                $vStmt = $pdo->prepare("SELECT usuario_id, destino FROM verificacion_contacto WHERE id = :id AND tipo = 'telefono' AND estado = 'pendiente' LIMIT 1");
+                $vStmt->execute(['id' => $verifId]);
+                $vRow = $vStmt->fetch();
+                if ($vRow) {
+                    $pdo->beginTransaction();
+                    $pdo->prepare('UPDATE usuario SET telefono_verificado = TRUE, telefono_verificado_en = CURRENT_TIMESTAMP, actualizado_en = CURRENT_TIMESTAMP WHERE id = :uid')
+                        ->execute(['uid' => $vRow['usuario_id']]);
+                    $pdo->prepare("UPDATE verificacion_contacto SET estado = 'verificado', verificado_en = CURRENT_TIMESTAMP WHERE id = :id")
+                        ->execute(['id' => $verifId]);
+                    $pdo->commit();
+                    registrar_auditoria('verificacion_telefono_aprobada_director', "Dirección validó el teléfono {$vRow['destino']} (usuario ID {$vRow['usuario_id']}).", (int) $vRow['usuario_id']);
+                    $mensaje = 'Verificación telefónica confirmada correctamente.';
+                }
+            }
         } elseif ($action === 'reject_request') {
             $reqId = filter_var($_POST['solicitud_id'] ?? 0, FILTER_VALIDATE_INT);
             if ($reqId) {
@@ -293,10 +346,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$usuarioActualStmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol FROM usuario WHERE id = :id LIMIT 1');
+$usuarioActualStmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado FROM usuario WHERE id = :id LIMIT 1');
 $usuarioActualStmt->execute(['id' => (int) ($_SESSION['user_id'] ?? 0)]);
 $usuarioActual = $usuarioActualStmt->fetch();
-$asistentes = $pdo->query("SELECT id, nombres, correo, telefono, estado FROM usuario WHERE rol = 'asistente' ORDER BY nombres")->fetchAll();
+$asistentes = $pdo->query("SELECT id, nombres, correo, telefono, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado FROM usuario WHERE rol = 'asistente' ORDER BY nombres")->fetchAll();
 try {
     $asignaciones = $pdo->query(
         'SELECT asignacion.usuario_id, permiso.id AS permiso_id, permiso.codigo, permiso.nombre, COALESCE(permiso.modulo, \'general\') AS modulo
@@ -341,6 +394,23 @@ try {
     )->fetchAll();
 } catch (Throwable $e) {
     $solicitudesPendientes = [];
+}
+
+$verifTelefonosPendientes = [];
+try {
+    $verifTelefonosPendientes = $pdo->query(
+        "SELECT v.id, v.usuario_id, v.destino, v.codigo, v.creado_en,
+                GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (v.expira_en - CURRENT_TIMESTAMP)) / 60))::int AS min_restantes,
+                u.nombres, u.correo
+         FROM verificacion_contacto v
+         JOIN usuario u ON u.id = v.usuario_id
+         WHERE v.tipo = 'telefono'
+           AND v.estado = 'pendiente'
+           AND v.expira_en > CURRENT_TIMESTAMP
+         ORDER BY v.creado_en DESC"
+    )->fetchAll();
+} catch (Throwable) {
+    $verifTelefonosPendientes = [];
 }
 ?>
 <!DOCTYPE html>
@@ -472,29 +542,99 @@ try {
     </section>
     <?php endif; ?>
 
+    <?php if (!empty($verifTelefonosPendientes)): ?>
+    <section class="card mb-4 border-info shadow-sm" style="border-radius: 16px; background: #f8fcff;">
+        <div class="card-header bg-info bg-opacity-10 py-3 px-4 border-bottom border-info border-opacity-25 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h2 class="h6 fw-bold mb-0 text-dark"><i class="bi bi-phone-vibrate-fill text-info me-1"></i> Verificaciones de Celular Pendientes</h2>
+                <small class="text-muted">Envía el código al celular del usuario por WhatsApp o valida directamente su número.</small>
+            </div>
+            <span class="badge bg-info text-dark px-3 py-2 fw-bold" style="border-radius: 20px;"><?= count($verifTelefonosPendientes) ?> pendiente(s)</span>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table align-middle mb-0 bg-transparent">
+                    <thead>
+                        <tr>
+                            <th class="ps-4">Usuario</th>
+                            <th>Celular</th>
+                            <th>Código OTP</th>
+                            <th>Expira</th>
+                            <th class="pe-4 text-end">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($verifTelefonosPendientes as $vt): ?>
+                            <?php
+                            $waPhone = ltrim(format_phone_e164((string) $vt['destino']), '+');
+                            $waMsg = rawurlencode("I.E. Divino Maestro: Tu código de verificación de celular es {$vt['codigo']}. Válido por 15 minutos.");
+                            ?>
+                            <tr>
+                                <td class="ps-4">
+                                    <div class="fw-bold text-dark"><?= htmlspecialchars($vt['nombres']) ?></div>
+                                    <div class="text-muted small font-monospace"><?= htmlspecialchars($vt['correo']) ?></div>
+                                </td>
+                                <td class="font-monospace fw-semibold text-primary"><?= htmlspecialchars($vt['destino']) ?></td>
+                                <td>
+                                    <div class="d-inline-flex align-items-center gap-2">
+                                        <span class="badge bg-dark font-monospace fs-6 px-3 py-2" style="letter-spacing: 2px;"><?= htmlspecialchars($vt['codigo']) ?></span>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="copiarCodigo('<?= htmlspecialchars($vt['codigo']) ?>', this)">
+                                            <i class="bi bi-clipboard"></i> Copiar
+                                        </button>
+                                    </div>
+                                </td>
+                                <td><span class="badge bg-danger-subtle text-danger border border-danger-subtle">En <?= (int) $vt['min_restantes'] ?> min</span></td>
+                                <td class="pe-4 text-end">
+                                    <div class="d-inline-flex gap-2">
+                                        <a href="https://wa.me/<?= htmlspecialchars($waPhone) ?>?text=<?= $waMsg ?>" target="_blank" rel="noopener" class="btn btn-sm btn-success fw-semibold" style="border-radius: 8px;">
+                                            <i class="bi bi-whatsapp"></i> WhatsApp
+                                        </a>
+                                        <form method="POST" class="d-inline">
+                                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($tokenCsrf) ?>">
+                                            <input type="hidden" name="action" value="aprobar_verif_telefono">
+                                            <input type="hidden" name="verificacion_id" value="<?= (int) $vt['id'] ?>">
+                                            <button type="submit" class="btn btn-sm btn-outline-primary fw-semibold" style="border-radius: 8px;">
+                                                <i class="bi bi-check2-circle"></i> Aprobar
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+    <?php endif; ?>
+
     <?php if ($usuarioActual): ?>
         <?php
         $miCorreoReal = is_routable_email((string) ($usuarioActual['correo'] ?? ''));
         $miTelefonoOk = !empty($usuarioActual['telefono']);
+        $miCorreoVerif = ($usuarioActual['correo_verificado'] === true || $usuarioActual['correo_verificado'] === 't' || $usuarioActual['correo_verificado'] === 1 || $usuarioActual['correo_verificado'] === '1');
+        $miTelVerif = ($usuarioActual['telefono_verificado'] === true || $usuarioActual['telefono_verificado'] === 't' || $usuarioActual['telefono_verificado'] === 1 || $usuarioActual['telefono_verificado'] === '1');
         ?>
-        <section class="card form-card mb-4 <?= (!$miCorreoReal || !$miTelefonoOk) ? 'border-warning' : '' ?>">
+        <section class="card form-card mb-4 <?= (!$miCorreoReal || !$miTelefonoOk || !$miCorreoVerif || !$miTelVerif) ? 'border-warning' : '' ?>">
             <div class="card-body p-4">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
                     <div>
                         <h2 class="h6 fw-bold mb-0 text-dark d-flex align-items-center gap-2">
                             <i class="bi bi-person-check-fill text-primary"></i> Mi Correo Real y Teléfono de Recuperación (<?= htmlspecialchars($usuarioActual['nombres']) ?>)
                         </h2>
-                        <small class="text-muted">Mantén un correo institucional real activo y tu número de celular vinculado para encontrar o recuperar tu cuenta.</small>
+                        <small class="text-muted">Mantén un correo institucional real activo y tu número de celular vinculado y verificado.</small>
                     </div>
-                    <?php if (!$miCorreoReal || !$miTelefonoOk): ?>
-                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1">
-                            <i class="bi bi-exclamation-triangle-fill me-1"></i> Completa tus datos reales
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <span class="badge <?= $miCorreoVerif ? 'bg-success-subtle text-success border-success-subtle' : 'bg-warning-subtle text-warning-emphasis border-warning-subtle' ?> border px-2 py-1">
+                            Correo: <?= $miCorreoVerif ? 'Verificado' : 'Sin verificar' ?>
                         </span>
-                    <?php else: ?>
-                        <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
-                            <i class="bi bi-shield-check me-1"></i> Verificado para recuperación
+                        <span class="badge <?= $miTelVerif ? 'bg-success-subtle text-success border-success-subtle' : 'bg-warning-subtle text-warning-emphasis border-warning-subtle' ?> border px-2 py-1">
+                            Celular: <?= $miTelVerif ? 'Verificado' : 'Sin verificar' ?>
                         </span>
-                    <?php endif; ?>
+                        <a href="../asistente/verificar_contacto.php" class="btn btn-sm btn-primary fw-semibold" style="border-radius: 8px;">
+                            <i class="bi bi-shield-check"></i> Verificar ahora
+                        </a>
+                    </div>
                 </div>
                 <form method="POST" class="row g-3 align-items-end">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($tokenCsrf) ?>">
@@ -639,15 +779,30 @@ try {
                         <?php foreach ($asistentes as $asistente): ?>
                             <tr>
                                 <td class="ps-4">
+                                    <?php
+                                    $asisCorreoVerif = ($asistente['correo_verificado'] === true || $asistente['correo_verificado'] === 't' || $asistente['correo_verificado'] === 1 || $asistente['correo_verificado'] === '1');
+                                    $asisTelVerif = ($asistente['telefono_verificado'] === true || $asistente['telefono_verificado'] === 't' || $asistente['telefono_verificado'] === 1 || $asistente['telefono_verificado'] === '1');
+                                    ?>
                                     <strong class="text-dark fs-6"><?= htmlspecialchars($asistente['nombres']) ?></strong>
                                     <div class="text-muted small font-monospace mt-1">
                                         <i class="bi bi-envelope me-1"></i><?= htmlspecialchars($asistente['correo']) ?>
                                         <?php if (!is_routable_email((string) $asistente['correo'])): ?>
                                             <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1" style="font-size: 0.7rem;">Correo no real</span>
+                                        <?php elseif ($asisCorreoVerif): ?>
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle ms-1" style="font-size: 0.7rem;"><i class="bi bi-patch-check-fill"></i> Verificado</span>
+                                        <?php else: ?>
+                                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1" style="font-size: 0.7rem;">Sin verificar</span>
                                         <?php endif; ?>
                                     </div>
                                     <div class="small font-monospace mt-1 <?= !empty($asistente['telefono']) ? 'text-primary' : 'text-warning-emphasis' ?>">
                                         <i class="bi bi-phone me-1"></i><?= !empty($asistente['telefono']) ? htmlspecialchars($asistente['telefono']) : 'Sin teléfono vinculado' ?>
+                                        <?php if (!empty($asistente['telefono'])): ?>
+                                            <?php if ($asisTelVerif): ?>
+                                                <span class="badge bg-success-subtle text-success border border-success-subtle ms-1" style="font-size: 0.7rem;"><i class="bi bi-patch-check-fill"></i> Verificado</span>
+                                            <?php else: ?>
+                                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1" style="font-size: 0.7rem;">Sin verificar</span>
+                                            <?php endif; ?>
+                                        <?php endif; ?>
                                     </div>
                                 </td>
                                 <td>

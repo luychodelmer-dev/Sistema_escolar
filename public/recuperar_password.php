@@ -48,9 +48,10 @@ $canalConfirm = 'correo';
 $usuarioEncontrado = null;
 $busquedaPrevia = '';
 $emailServiceReady = is_email_service_configured();
+$smsServiceReady = is_sms_service_configured();
 
 $cargarUsuarioActivoPorId = static function (PDO $pdo, int $uid): ?array {
-    $stmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, estado FROM usuario WHERE id = :id LIMIT 1');
+    $stmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado FROM usuario WHERE id = :id LIMIT 1');
     $stmt->execute(['id' => $uid]);
     $row = $stmt->fetch();
     if (!$row) {
@@ -124,7 +125,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!filter_var($identificador, FILTER_VALIDATE_EMAIL)) {
                     $error = 'El formato del correo electrónico no es válido.';
                 } else {
-                    $stmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, estado FROM usuario WHERE LOWER(TRIM(correo)) = LOWER(:correo) LIMIT 1');
+                    $stmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado FROM usuario WHERE LOWER(TRIM(correo)) = LOWER(:correo) LIMIT 1');
                     $stmt->execute(['correo' => $identificador]);
                     $usuario = $stmt->fetch() ?: null;
                 }
@@ -134,7 +135,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $error = 'Ingresa un correo electrónico válido o un número de celular de 9 dígitos.';
                 } else {
                     $stmt = $pdo->prepare(
-                        "SELECT id, nombres, correo, telefono, rol, estado
+                        "SELECT id, nombres, correo, telefono, rol, estado,
+                                COALESCE(correo_verificado, FALSE) AS correo_verificado,
+                                COALESCE(telefono_verificado, FALSE) AS telefono_verificado
                          FROM usuario
                          WHERE telefono = :tel
                             OR REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '', 'g') = :tel
@@ -191,10 +194,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $rolUsuario = strtolower((string) ($usuario['rol'] ?? 'asistente'));
             $esDirectivo = in_array($rolUsuario, ['director', 'hiperadmin', 'administrador'], true);
 
-            if (!in_array($metodo, ['correo', 'direccion'], true)) {
+            if (!in_array($metodo, ['correo', 'telefono', 'direccion'], true)) {
                 $metodo = 'correo';
             }
-            if ($esDirectivo && $metodo !== 'correo') {
+            if ($esDirectivo && $metodo === 'direccion') {
                 $metodo = 'correo';
             }
 
@@ -269,6 +272,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $mensaje = 'Enviamos un código de 6 dígitos y un enlace directo a ' . mask_email_address($usuario['correo']) . ". Expira en {$minutosExpiracion} minutos.";
                             }
                         }
+                    } elseif ($metodo === 'telefono') {
+                        if (!$smsServiceReady || $telRegistrado === '') {
+                            $error = 'El envío automático por SMS/WhatsApp no está disponible o no tienes un teléfono vinculado.';
+                        } else {
+                            $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'rechazada' WHERE usuario_id = :uid AND estado = 'pendiente'")
+                                ->execute(['uid' => $usuario['id']]);
+
+                            $codigo = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
+                            $token = bin2hex(random_bytes(32));
+
+                            $insertStmt = $pdo->prepare(
+                                "INSERT INTO solicitud_reseteo_password (usuario_id, codigo, token, canal, intentos_fallidos, expira_en, ip_solicitud)
+                                 VALUES (:usuario_id, :codigo, :token, 'telefono', 0, CURRENT_TIMESTAMP + INTERVAL '{$minutosExpiracion} minutes', :ip_solicitud)
+                                 RETURNING id"
+                            );
+                            $insertStmt->execute([
+                                'usuario_id'   => $usuario['id'],
+                                'codigo'       => $codigo,
+                                'token'        => $token,
+                                'ip_solicitud' => $ip,
+                            ]);
+                            $reqId = (int) $insertStmt->fetchColumn();
+
+                            $sendResult = send_phone_verification_code($telRegistrado, (string) $usuario['nombres'], $codigo, 'recuperación de contraseña');
+                            if (!$sendResult['ok']) {
+                                $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'rechazada' WHERE id = :id")->execute(['id' => $reqId]);
+                                error_log('Error al enviar SMS/WhatsApp de recuperación: ' . ($sendResult['error'] ?? 'desconocido'));
+                                $error = 'No se pudo enviar el código al teléfono en este momento.';
+                            } else {
+                                registrar_auditoria('solicitud_reseteo_telefono', "Envió código de recuperación al celular {$telRegistrado} (vía búsqueda: {$via}).", (int) $usuario['id']);
+                                $step = 3;
+                                $correoConfirm = $usuario['correo'];
+                                $canalConfirm = 'telefono';
+                                $mensaje = 'Enviamos un código de 6 dígitos a tu celular ' . mask_phone_number($telRegistrado) . ". Expira en {$minutosExpiracion} minutos.";
+                            }
+                        }
                     } else {
                         $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'rechazada' WHERE usuario_id = :uid AND estado = 'pendiente'")
                             ->execute(['uid' => $usuario['id']]);
@@ -309,7 +348,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $correoConfirm = $correo;
         $tokenConfirm = $token;
         $esModoToken = $token !== '' && preg_match('/^[a-f0-9]{64}$/', $token);
-        $canalConfirm = $esModoToken ? 'correo' : ($canal === 'direccion' ? 'direccion' : 'correo');
+        $canalConfirm = $esModoToken ? 'correo' : (in_array($canal, ['direccion', 'telefono'], true) ? $canal : 'correo');
 
         if ($correo === '' || (!$esModoToken && $codigo === '') || $password === '') {
             $error = 'Por favor completa todos los campos requeridos.';
@@ -383,11 +422,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->beginTransaction();
                         try {
                             $hash = password_hash($password, PASSWORD_DEFAULT);
-                            $pdo->prepare('UPDATE usuario SET password_hash = :hash, actualizado_en = CURRENT_TIMESTAMP WHERE id = :uid')
-                                ->execute([
-                                    'hash' => $hash,
-                                    'uid'  => $usuario['id'],
-                                ]);
+                            $canalResuelto = (string) ($solicitud['canal'] ?? 'direccion');
+                            $marcarCorreo = ($canalResuelto === 'correo');
+                            $marcarTel = ($canalResuelto === 'telefono');
+                            $updUsr = $pdo->prepare(
+                                'UPDATE usuario
+                                 SET password_hash = :hash,
+                                     correo_verificado = CASE WHEN :mc THEN TRUE ELSE correo_verificado END,
+                                     correo_verificado_en = CASE WHEN :mc THEN COALESCE(correo_verificado_en, CURRENT_TIMESTAMP) ELSE correo_verificado_en END,
+                                     telefono_verificado = CASE WHEN :mt THEN TRUE ELSE telefono_verificado END,
+                                     telefono_verificado_en = CASE WHEN :mt THEN COALESCE(telefono_verificado_en, CURRENT_TIMESTAMP) ELSE telefono_verificado_en END,
+                                     actualizado_en = CURRENT_TIMESTAMP
+                                 WHERE id = :uid'
+                            );
+                            $updUsr->bindValue(':hash', $hash);
+                            $updUsr->bindValue(':mc', $marcarCorreo, PDO::PARAM_BOOL);
+                            $updUsr->bindValue(':mt', $marcarTel, PDO::PARAM_BOOL);
+                            $updUsr->bindValue(':uid', $usuario['id'], PDO::PARAM_INT);
+                            $updUsr->execute();
 
                             $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'completada', completado_en = CURRENT_TIMESTAMP WHERE id = :id")
                                 ->execute(['id' => $solicitud['id']]);
@@ -500,6 +552,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $maskedEmail = mask_email_address((string) $usuarioEncontrado['correo']);
                 $telVinculado = normalize_phone_number((string) ($usuarioEncontrado['telefono'] ?? ''));
                 $maskedPhone = $telVinculado !== '' ? mask_phone_number($telVinculado) : '';
+                $correoVerif = ($usuarioEncontrado['correo_verificado'] === true || $usuarioEncontrado['correo_verificado'] === 't' || $usuarioEncontrado['correo_verificado'] === 1 || $usuarioEncontrado['correo_verificado'] === '1');
+                $telVerif = ($usuarioEncontrado['telefono_verificado'] === true || $usuarioEncontrado['telefono_verificado'] === 't' || $usuarioEncontrado['telefono_verificado'] === 1 || $usuarioEncontrado['telefono_verificado'] === '1');
                 $viaBusqueda = (string) ($_SESSION['recovery_lookup']['via'] ?? 'correo');
                 $iniciales = '';
                 foreach (array_slice(preg_split('/\s+/', trim((string) $usuarioEncontrado['nombres'])) ?: [], 0, 2) as $part) {
@@ -513,9 +567,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <div class="account-avatar"><?= htmlspecialchars($iniciales) ?></div>
                     <div class="flex-grow-1 min-w-0">
                         <div class="fw-bold text-dark text-truncate"><?= htmlspecialchars(mask_person_name((string) $usuarioEncontrado['nombres'])) ?></div>
-                        <div class="small text-muted"><?= htmlspecialchars($rolEtiqueta) ?> · <?= htmlspecialchars($maskedEmail) ?></div>
+                        <div class="small text-muted">
+                            <?= htmlspecialchars($rolEtiqueta) ?> · <?= htmlspecialchars($maskedEmail) ?>
+                            <span class="badge <?= $correoVerif ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning-emphasis' ?> ms-1" style="font-size: 0.68rem;">
+                                <?= $correoVerif ? 'Verificado' : 'Sin verificar' ?>
+                            </span>
+                        </div>
                         <?php if ($maskedPhone !== ''): ?>
-                            <div class="small text-primary font-monospace"><i class="bi bi-phone me-1"></i><?= htmlspecialchars($maskedPhone) ?></div>
+                            <div class="small text-primary font-monospace">
+                                <i class="bi bi-phone me-1"></i><?= htmlspecialchars($maskedPhone) ?>
+                                <span class="badge <?= $telVerif ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning-emphasis' ?> ms-1" style="font-size: 0.68rem;">
+                                    <?= $telVerif ? 'Verificado' : 'Sin verificar' ?>
+                                </span>
+                            </div>
                         <?php endif; ?>
                     </div>
                     <a href="<?= htmlspecialchars($publicPath) ?>recuperar_password.php?reiniciar=1" class="btn btn-sm btn-outline-secondary" style="border-radius: 8px; white-space: nowrap;">
@@ -540,6 +604,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 <?php endif; ?>
                             </div>
                         </label>
+
+                        <?php if ($telVinculado !== ''): ?>
+                            <label class="method-option <?= $smsServiceReady ? '' : 'disabled' ?>">
+                                <input class="form-check-input mt-1" type="radio" name="metodo" value="telefono" <?= (!$emailServiceReady && $smsServiceReady) ? 'checked' : ($smsServiceReady ? '' : 'disabled') ?>>
+                                <div>
+                                    <div class="fw-semibold text-dark small">
+                                        <i class="bi bi-chat-dots-fill text-success me-1"></i> Enviar código por SMS / WhatsApp al celular
+                                    </div>
+                                    <div class="text-muted font-monospace" style="font-size: 0.8rem;"><?= htmlspecialchars($maskedPhone) ?></div>
+                                    <?php if (!$smsServiceReady): ?>
+                                        <div class="text-muted mt-1" style="font-size: 0.75rem;">Envío automático SMS/WhatsApp disponible al configurar Twilio o WhatsApp Cloud API.</div>
+                                    <?php endif; ?>
+                                </div>
+                            </label>
+                        <?php endif; ?>
 
                         <?php if (!$esDirectivo): ?>
                             <label class="method-option">
@@ -576,6 +655,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         Enlace de correo verificado. Define tu nueva contraseña.
                     <?php elseif ($canalConfirm === 'correo'): ?>
                         Ingresa el código de 6 dígitos enviado a tu correo electrónico real.
+                    <?php elseif ($canalConfirm === 'telefono'): ?>
+                        Ingresa el código de 6 dígitos enviado a tu número de celular vinculado.
                     <?php else: ?>
                         Solicita a la <strong>Dirección</strong> el código de 6 dígitos generado en su panel de Permisos.
                     <?php endif; ?>
