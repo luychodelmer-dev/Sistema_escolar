@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS usuario (
     id BIGSERIAL PRIMARY KEY,
     nombres VARCHAR(150) NOT NULL,
     correo VARCHAR(150) NOT NULL UNIQUE,
+    telefono VARCHAR(20),
     password_hash VARCHAR(255) NOT NULL,
     rol VARCHAR(20) NOT NULL CHECK (rol IN ('director', 'asistente', 'hiperadmin')),
     estado BOOLEAN NOT NULL DEFAULT TRUE,
@@ -13,6 +14,8 @@ CREATE TABLE IF NOT EXISTS usuario (
     creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     actualizado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono VARCHAR(20);
+CREATE UNIQUE INDEX IF NOT EXISTS usuario_telefono_unique ON usuario (telefono) WHERE telefono IS NOT NULL AND telefono <> '';
 
 CREATE TABLE IF NOT EXISTS solicitud_reseteo_password (
     id BIGSERIAL PRIMARY KEY,

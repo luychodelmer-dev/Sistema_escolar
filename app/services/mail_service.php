@@ -27,23 +27,142 @@ function is_email_service_configured(): bool
 }
 
 /**
- * Verifica si el correo tiene un dominio enrutable por internet (descarta .local, .localhost, etc.).
+ * Verifica si el entorno actual tiene resolución DNS activa.
+ */
+function mail_dns_available(): bool
+{
+    static $dnsOk = null;
+    if ($dnsOk === null) {
+        $dnsOk = function_exists('checkdnsrr') && @checkdnsrr('gmail.com', 'MX');
+    }
+    return $dnsOk;
+}
+
+/**
+ * Verifica si el correo es real y enrutable (descarta dominios locales, ficticios, temporales y sin MX/A).
  */
 function is_routable_email(string $email): bool
 {
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+    $email = trim($email);
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         return false;
     }
     $domain = strtolower((string) substr(strrchr($email, '@') ?: '', 1));
     if ($domain === '' || strpos($domain, '.') === false) {
         return false;
     }
-    foreach (['.local', '.localhost', '.invalid', '.test', '.example'] as $blockedSuffix) {
+
+    foreach (['.local', '.localhost', '.invalid', '.test', '.example', '.lan', '.home'] as $blockedSuffix) {
         if (str_ends_with($domain, $blockedSuffix)) {
             return false;
         }
     }
+
+    $blockedDomains = [
+        'example.com', 'example.org', 'example.net',
+        'test.com', 'prueba.com', 'correo.com', 'falso.com', 'colegio.com',
+        'mailinator.com', 'yopmail.com', 'tempmail.com', '10minutemail.com',
+        'guerrillamail.com', 'trashmail.com', 'dispostable.com',
+    ];
+    if (in_array($domain, $blockedDomains, true)) {
+        return false;
+    }
+
+    if (mail_dns_available()) {
+        return @checkdnsrr($domain, 'MX') || @checkdnsrr($domain, 'A');
+    }
+
     return true;
+}
+
+/**
+ * Normaliza un número de teléfono celular (elimina espacios/guiones y prefijo +51/51 para celulares peruanos).
+ */
+function normalize_phone_number(string $raw): string
+{
+    $digits = preg_replace('/\D+/', '', trim($raw)) ?? '';
+    if (strlen($digits) === 11 && str_starts_with($digits, '51')) {
+        $digits = substr($digits, 2);
+    }
+    return $digits;
+}
+
+/**
+ * Valida que el número de teléfono sea un celular válido (9 dígitos iniciando en 9, o 9-15 dígitos).
+ */
+function is_valid_phone_number(string $raw): bool
+{
+    $norm = normalize_phone_number($raw);
+    return (bool) preg_match('/^9\d{8}$/', $norm) || (bool) preg_match('/^\d{9,15}$/', $norm);
+}
+
+/**
+ * Enmascara un correo electrónico manteniendo las iniciales visibles (estilo Facebook).
+ */
+function mask_email_address(string $email): string
+{
+    $parts = explode('@', trim($email), 2);
+    if (count($parts) !== 2) {
+        return '***';
+    }
+    [$local, $domain] = $parts;
+    $len = mb_strlen($local, 'UTF-8');
+    if ($len <= 2) {
+        $maskedLocal = mb_substr($local, 0, 1, 'UTF-8') . str_repeat('*', max(1, $len - 1));
+    } else {
+        $maskedLocal = mb_substr($local, 0, 1, 'UTF-8')
+            . str_repeat('*', min(6, $len - 2))
+            . mb_substr($local, -1, 1, 'UTF-8');
+    }
+    return $maskedLocal . '@' . $domain;
+}
+
+/**
+ * Enmascara un número de teléfono dejando visibles solo los últimos 3 dígitos.
+ */
+function mask_phone_number(string $phone): string
+{
+    $norm = normalize_phone_number($phone);
+    $len = strlen($norm);
+    if ($len <= 3) {
+        return str_repeat('•', max(3, $len));
+    }
+    return str_repeat('•', $len - 3) . substr($norm, -3);
+}
+
+/**
+ * Enmascara parcialmente un nombre completo para mostrar la tarjeta de cuenta encontrada sin exponer todo.
+ */
+function mask_person_name(string $fullName): string
+{
+    $words = preg_split('/\s+/', trim($fullName)) ?: [];
+    $masked = [];
+    foreach ($words as $idx => $word) {
+        $len = mb_strlen($word, 'UTF-8');
+        if ($idx === 0 || $len <= 2) {
+            $masked[] = $word;
+        } else {
+            $masked[] = mb_substr($word, 0, 1, 'UTF-8') . str_repeat('*', min(4, $len - 1));
+        }
+    }
+    return implode(' ', $masked);
+}
+
+/**
+ * Asegura la columna telefono y su índice único parcial en la tabla usuario.
+ */
+function asegurar_columna_telefono_usuario(PDO $pdo): void
+{
+    try {
+        $pdo->exec('ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono VARCHAR(20)');
+        $pdo->exec(
+            "CREATE UNIQUE INDEX IF NOT EXISTS usuario_telefono_unique
+             ON usuario (telefono)
+             WHERE telefono IS NOT NULL AND telefono <> ''"
+        );
+    } catch (Throwable) {
+        // Ya creada o índice preexistente
+    }
 }
 
 /**

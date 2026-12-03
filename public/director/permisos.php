@@ -2,8 +2,10 @@
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
+require_once __DIR__ . '/../../app/services/mail_service.php';
 
 require_director();
+asegurar_columna_telefono_usuario($pdo);
 
 // Asegurar existencia de columnas modulo, icono y orden en la tabla permisos
 try {
@@ -152,28 +154,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($action === 'create') {
                 $nombres = trim($_POST['nombres'] ?? '');
                 $correo = trim($_POST['correo'] ?? '');
+                $telefono = normalize_phone_number((string) ($_POST['telefono'] ?? ''));
                 $password = $_POST['password'] ?? '';
-                if ($nombres === '' || mb_strlen($nombres) > 150 || !filter_var($correo, FILTER_VALIDATE_EMAIL) || strlen($password) < 8) {
-                    throw new RuntimeException('Completa un nombre, correo válido y contraseña de al menos 8 caracteres.');
+                if ($nombres === '' || mb_strlen($nombres) > 150 || strlen($password) < 8) {
+                    throw new RuntimeException('Completa un nombre válido y contraseña de al menos 8 caracteres.');
                 }
-                $stmt = $pdo->prepare('SELECT 1 FROM usuario WHERE correo = :correo');
+                if (!is_routable_email($correo)) {
+                    throw new RuntimeException('Condición obligatoria: ingresa un correo electrónico institucional o personal real y activo (no se permiten dominios locales o ficticios).');
+                }
+                if (!is_valid_phone_number($telefono)) {
+                    throw new RuntimeException('Ingresa un número de teléfono celular válido vinculado (9 dígitos, ej. 987654321).');
+                }
+                $stmt = $pdo->prepare('SELECT 1 FROM usuario WHERE LOWER(TRIM(correo)) = LOWER(:correo)');
                 $stmt->execute(['correo' => $correo]);
                 if ($stmt->fetchColumn()) {
                     throw new RuntimeException('Ya existe una cuenta con ese correo.');
                 }
+                $telStmt = $pdo->prepare('SELECT 1 FROM usuario WHERE telefono = :telefono');
+                $telStmt->execute(['telefono' => $telefono]);
+                if ($telStmt->fetchColumn()) {
+                    throw new RuntimeException('Ese número de teléfono ya está vinculado a otra cuenta.');
+                }
                 $stmt = $pdo->prepare(
-                    "INSERT INTO usuario (nombres, correo, password_hash, rol) VALUES (:nombres, :correo, :password_hash, 'asistente') RETURNING id"
+                    "INSERT INTO usuario (nombres, correo, telefono, password_hash, rol) VALUES (:nombres, :correo, :telefono, :password_hash, 'asistente') RETURNING id"
                 );
                 $stmt->execute([
                     'nombres' => $nombres,
                     'correo' => $correo,
+                    'telefono' => $telefono,
                     'password_hash' => password_hash($password, PASSWORD_DEFAULT),
                 ]);
                 $usuarioId = (int) $stmt->fetchColumn();
                 $syncPermisos($usuarioId);
                 $pdo->commit();
-                registrar_auditoria('asistente_creado', "Asistente creado: {$nombres} ({$correo}).");
-                $mensaje = 'Asistente creado correctamente.';
+                registrar_auditoria('asistente_creado', "Asistente creado: {$nombres} ({$correo}, Tel: {$telefono}).");
+                $mensaje = 'Asistente creado correctamente con correo real y teléfono vinculado.';
             } else {
                 if (!$usuarioId) {
                     throw new RuntimeException('Asistente inválido.');
@@ -225,6 +240,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             registrar_auditoria('password_restablecida_director', "El director restableció la contraseña para {$asistente['nombres']} ({$asistente['correo']}).", $usuarioId);
             $mensaje = "Contraseña restablecida correctamente para {$asistente['nombres']}.";
+        } elseif ($action === 'update_contact' && $usuarioId) {
+            $correo = trim((string) ($_POST['correo'] ?? ''));
+            $telefono = normalize_phone_number((string) ($_POST['telefono'] ?? ''));
+            if (!is_routable_email($correo)) {
+                throw new RuntimeException('Condición obligatoria: ingresa un correo electrónico real y activo.');
+            }
+            if (!is_valid_phone_number($telefono)) {
+                throw new RuntimeException('Ingresa un número de teléfono celular válido (9 dígitos, ej. 987654321).');
+            }
+
+            $esPropiaCuenta = ($usuarioId === (int) ($_SESSION['user_id'] ?? 0));
+            $targetStmt = $pdo->prepare("SELECT id, nombres, rol FROM usuario WHERE id = :id");
+            $targetStmt->execute(['id' => $usuarioId]);
+            $targetUser = $targetStmt->fetch();
+            if (!$targetUser || (!$esPropiaCuenta && $targetUser['rol'] !== 'asistente')) {
+                throw new RuntimeException('No tienes permiso para modificar los datos de esta cuenta.');
+            }
+
+            $dupMail = $pdo->prepare('SELECT 1 FROM usuario WHERE LOWER(TRIM(correo)) = LOWER(:correo) AND id <> :id');
+            $dupMail->execute(['correo' => $correo, 'id' => $usuarioId]);
+            if ($dupMail->fetchColumn()) {
+                throw new RuntimeException('Ese correo ya está asignado a otro usuario.');
+            }
+
+            $dupTel = $pdo->prepare('SELECT 1 FROM usuario WHERE telefono = :telefono AND id <> :id');
+            $dupTel->execute(['telefono' => $telefono, 'id' => $usuarioId]);
+            if ($dupTel->fetchColumn()) {
+                throw new RuntimeException('Ese número de teléfono ya está vinculado a otro usuario.');
+            }
+
+            $upd = $pdo->prepare('UPDATE usuario SET correo = :correo, telefono = :telefono, actualizado_en = CURRENT_TIMESTAMP WHERE id = :id');
+            $upd->execute(['correo' => $correo, 'telefono' => $telefono, 'id' => $usuarioId]);
+            registrar_auditoria('actualizar_contacto_usuario', "Actualizó correo ({$correo}) y teléfono ({$telefono}) de {$targetUser['nombres']}.", $usuarioId);
+            $mensaje = "Correo real y teléfono vinculados actualizados para {$targetUser['nombres']}.";
         } elseif ($action === 'reject_request') {
             $reqId = filter_var($_POST['solicitud_id'] ?? 0, FILTER_VALIDATE_INT);
             if ($reqId) {
@@ -244,7 +293,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$asistentes = $pdo->query("SELECT id, nombres, correo, estado FROM usuario WHERE rol = 'asistente' ORDER BY nombres")->fetchAll();
+$usuarioActualStmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol FROM usuario WHERE id = :id LIMIT 1');
+$usuarioActualStmt->execute(['id' => (int) ($_SESSION['user_id'] ?? 0)]);
+$usuarioActual = $usuarioActualStmt->fetch();
+$asistentes = $pdo->query("SELECT id, nombres, correo, telefono, estado FROM usuario WHERE rol = 'asistente' ORDER BY nombres")->fetchAll();
 try {
     $asignaciones = $pdo->query(
         'SELECT asignacion.usuario_id, permiso.id AS permiso_id, permiso.codigo, permiso.nombre, COALESCE(permiso.modulo, \'general\') AS modulo
@@ -278,7 +330,7 @@ try {
     $solicitudesPendientes = $pdo->query(
         "SELECT s.id, s.usuario_id, s.codigo, s.ip_solicitud, s.creado_en, s.expira_en,
                 GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (s.expira_en - CURRENT_TIMESTAMP)) / 60))::int AS min_restantes,
-                u.nombres, u.correo
+                u.nombres, u.correo, u.telefono
          FROM solicitud_reseteo_password s
          JOIN usuario u ON u.id = s.usuario_id
          WHERE s.estado = 'pendiente'
@@ -366,6 +418,9 @@ try {
                                 <td class="ps-4">
                                     <div class="fw-bold text-dark"><?= htmlspecialchars($sol['nombres']) ?></div>
                                     <div class="text-muted small font-monospace"><?= htmlspecialchars($sol['correo']) ?></div>
+                                    <?php if (!empty($sol['telefono'])): ?>
+                                        <div class="text-primary small font-monospace"><i class="bi bi-phone me-1"></i><?= htmlspecialchars($sol['telefono']) ?></div>
+                                    <?php endif; ?>
                                 </td>
                                 <td>
                                     <div class="d-inline-flex align-items-center gap-2">
@@ -417,6 +472,52 @@ try {
     </section>
     <?php endif; ?>
 
+    <?php if ($usuarioActual): ?>
+        <?php
+        $miCorreoReal = is_routable_email((string) ($usuarioActual['correo'] ?? ''));
+        $miTelefonoOk = !empty($usuarioActual['telefono']);
+        ?>
+        <section class="card form-card mb-4 <?= (!$miCorreoReal || !$miTelefonoOk) ? 'border-warning' : '' ?>">
+            <div class="card-body p-4">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+                    <div>
+                        <h2 class="h6 fw-bold mb-0 text-dark d-flex align-items-center gap-2">
+                            <i class="bi bi-person-check-fill text-primary"></i> Mi Correo Real y Teléfono de Recuperación (<?= htmlspecialchars($usuarioActual['nombres']) ?>)
+                        </h2>
+                        <small class="text-muted">Mantén un correo institucional real activo y tu número de celular vinculado para encontrar o recuperar tu cuenta.</small>
+                    </div>
+                    <?php if (!$miCorreoReal || !$miTelefonoOk): ?>
+                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1">
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i> Completa tus datos reales
+                        </span>
+                    <?php else: ?>
+                        <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                            <i class="bi bi-shield-check me-1"></i> Verificado para recuperación
+                        </span>
+                    <?php endif; ?>
+                </div>
+                <form method="POST" class="row g-3 align-items-end">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($tokenCsrf) ?>">
+                    <input type="hidden" name="action" value="update_contact">
+                    <input type="hidden" name="usuario_id" value="<?= (int) $usuarioActual['id'] ?>">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold" for="mi_correo">Correo institucional / real <span class="text-danger">*</span></label>
+                        <input class="form-control font-monospace" id="mi_correo" name="correo" type="email" maxlength="150" required value="<?= htmlspecialchars($usuarioActual['correo'] ?? '') ?>" placeholder="director@divinomaestro.edu.pe">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold" for="mi_telefono">Teléfono celular vinculado <span class="text-danger">*</span></label>
+                        <input class="form-control font-monospace" id="mi_telefono" name="telefono" type="tel" maxlength="15" inputmode="numeric" required value="<?= htmlspecialchars($usuarioActual['telefono'] ?? '') ?>" placeholder="987654321">
+                    </div>
+                    <div class="col-md-3">
+                        <button type="submit" class="btn btn-outline-primary w-100 fw-semibold d-inline-flex align-items-center justify-content-center gap-1" style="border-radius: 9px;">
+                            <i class="bi bi-check2-circle"></i> Actualizar Contacto
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </section>
+    <?php endif; ?>
+
     <section class="card form-card mb-4">
         <div class="card-body p-4 p-md-5">
             <h2 class="h5 fw-bold mb-3 pb-2 border-bottom text-dark d-flex align-items-center gap-2">
@@ -430,8 +531,14 @@ try {
                     <input class="form-control" id="nombres" name="nombres" maxlength="150" required placeholder="Ej: Juan Silva Morales">
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label" for="correo">Usuario de Acceso (Correo) <span class="text-danger">*</span></label>
-                    <input class="form-control font-monospace" id="correo" name="correo" type="email" maxlength="150" autocomplete="username" required placeholder="ejemplo@colegio.edu.pe">
+                    <label class="form-label" for="correo">Correo Real Institucional / Activo <span class="text-danger">*</span></label>
+                    <input class="form-control font-monospace" id="correo" name="correo" type="email" maxlength="150" autocomplete="username" required placeholder="nombre@divinomaestro.edu.pe">
+                    <div class="form-text small">Condición fija: debe ser un correo real activo para recuperar contraseña.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="telefono">Teléfono Celular Vinculado <span class="text-danger">*</span></label>
+                    <input class="form-control font-monospace" id="telefono" name="telefono" type="tel" maxlength="15" inputmode="numeric" required placeholder="Ej: 987654321">
+                    <div class="form-text small">Permite encontrar y verificar la cuenta en caso de olvido de contraseña.</div>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label" for="password">Contraseña Inicial <span class="text-danger">*</span></label>
@@ -533,7 +640,15 @@ try {
                             <tr>
                                 <td class="ps-4">
                                     <strong class="text-dark fs-6"><?= htmlspecialchars($asistente['nombres']) ?></strong>
-                                    <div class="text-muted small font-monospace mt-1"><?= htmlspecialchars($asistente['correo']) ?></div>
+                                    <div class="text-muted small font-monospace mt-1">
+                                        <i class="bi bi-envelope me-1"></i><?= htmlspecialchars($asistente['correo']) ?>
+                                        <?php if (!is_routable_email((string) $asistente['correo'])): ?>
+                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1" style="font-size: 0.7rem;">Correo no real</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="small font-monospace mt-1 <?= !empty($asistente['telefono']) ? 'text-primary' : 'text-warning-emphasis' ?>">
+                                        <i class="bi bi-phone me-1"></i><?= !empty($asistente['telefono']) ? htmlspecialchars($asistente['telefono']) : 'Sin teléfono vinculado' ?>
+                                    </div>
                                 </td>
                                 <td>
                                     <?php
@@ -606,6 +721,10 @@ try {
                                                 </button>
                                             </form>
                                         </details>
+                                        <button type="button" class="btn btn-outline-info btn-sm px-3 fw-semibold text-dark" style="border-radius: 8px; font-size: 0.9rem;"
+                                                onclick="abrirModalContacto(<?= (int)$asistente['id'] ?>, '<?= htmlspecialchars(addslashes($asistente['nombres'])) ?>', '<?= htmlspecialchars(addslashes($asistente['correo'])) ?>', '<?= htmlspecialchars(addslashes((string) ($asistente['telefono'] ?? ''))) ?>')">
+                                            <i class="bi bi-person-lines-fill"></i> Contacto
+                                        </button>
                                         <button type="button" class="btn btn-outline-warning btn-sm px-3 fw-semibold text-dark" style="border-radius: 8px; font-size: 0.9rem;"
                                                 onclick="abrirModalReset(<?= (int)$asistente['id'] ?>, '<?= htmlspecialchars(addslashes($asistente['nombres'])) ?>', '<?= htmlspecialchars(addslashes($asistente['correo'])) ?>')">
                                             <i class="bi bi-key-fill text-warning"></i> Cambiar Clave
@@ -638,6 +757,45 @@ try {
         </div>
     </section>
 </main>
+
+<!-- Modal Editar Correo Real y Teléfono Asistente -->
+<div class="modal fade" id="editContactModal" tabindex="-1" aria-labelledby="editContactModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 16px; overflow: hidden;">
+            <form method="POST">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($tokenCsrf) ?>">
+                <input type="hidden" name="action" value="update_contact">
+                <input type="hidden" name="usuario_id" id="modalContactUsuarioId" value="">
+                <div class="modal-header bg-light border-bottom py-3 px-4">
+                    <h5 class="modal-title fw-bold text-dark d-flex align-items-center gap-2 mb-0" id="editContactModalLabel">
+                        <i class="bi bi-person-lines-fill text-info"></i> Actualizar Correo Real y Teléfono
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="p-3 mb-3 bg-light rounded-3 border">
+                        <div class="text-muted small fw-semibold">Asistente:</div>
+                        <div class="fw-bold text-dark fs-6" id="modalContactNombre">-</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="modalContactCorreo">Correo Real Institucional / Activo <span class="text-danger">*</span></label>
+                        <input type="email" class="form-control font-monospace" id="modalContactCorreo" name="correo" maxlength="150" required placeholder="nombre@divinomaestro.edu.pe">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label" for="modalContactTelefono">Teléfono Celular Vinculado <span class="text-danger">*</span></label>
+                        <input type="tel" class="form-control font-monospace" id="modalContactTelefono" name="telefono" maxlength="15" inputmode="numeric" required placeholder="987654321">
+                    </div>
+                </div>
+                <div class="modal-footer border-top bg-light py-3 px-4">
+                    <button type="button" class="btn btn-outline-secondary px-3" data-bs-dismiss="modal" style="border-radius: 8px;">Cancelar</button>
+                    <button type="submit" class="btn btn-primary px-4 fw-semibold" style="border-radius: 8px;">
+                        <i class="bi bi-check-lg me-1"></i> Guardar Contacto
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 
 <!-- Modal Reset Contraseña Asistente -->
 <div class="modal fade" id="resetPasswordModal" tabindex="-1" aria-labelledby="resetPasswordModalLabel" aria-hidden="true">

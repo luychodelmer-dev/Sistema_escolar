@@ -2,6 +2,24 @@
  * Sistema Escolar - Script de Gestión de Permisos y Usuarios
  */
 
+function abrirModalContacto(id, nombre, correo, telefono) {
+    const idInput = document.getElementById('modalContactUsuarioId');
+    const nomEl = document.getElementById('modalContactNombre');
+    const corInput = document.getElementById('modalContactCorreo');
+    const telInput = document.getElementById('modalContactTelefono');
+    const modalEl = document.getElementById('editContactModal');
+
+    if (idInput) idInput.value = id;
+    if (nomEl) nomEl.textContent = nombre;
+    if (corInput) corInput.value = correo || '';
+    if (telInput) telInput.value = telefono || '';
+
+    if (modalEl && typeof bootstrap !== 'undefined') {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+}
+window.abrirModalContacto = abrirModalContacto;
+
 function abrirModalReset(id, nombre, correo) {
     const idInput = document.getElementById('modalResetUsuarioId');
     const nomEl = document.getElementById('modalResetNombre');

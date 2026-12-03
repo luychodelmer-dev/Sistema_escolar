@@ -5,7 +5,8 @@ require_once __DIR__ . '/../app/services/mail_service.php';
 
 $publicPath = defined('PUBLIC_PATH') ? PUBLIC_PATH : '';
 
-// Asegurar estructura de tabla y columnas de seguridad
+// Asegurar estructura de tabla de solicitudes y columna de teléfono vinculado
+asegurar_columna_telefono_usuario($pdo);
 try {
     $pdo->exec(<<<SQL
     CREATE TABLE IF NOT EXISTS solicitud_reseteo_password (
@@ -26,8 +27,8 @@ try {
     CREATE INDEX IF NOT EXISTS idx_solicitud_reseteo_codigo ON solicitud_reseteo_password(codigo);
     CREATE INDEX IF NOT EXISTS idx_solicitud_reseteo_token ON solicitud_reseteo_password(token);
 SQL);
-} catch (Throwable $e) {
-    // Si ya existe continúa normalmente
+} catch (Throwable) {
+    // Estructura ya actualizada
 }
 
 if (empty($_SESSION['csrf_reset_token'])) {
@@ -41,9 +42,28 @@ $minutosExpiracion = 15;
 $error = '';
 $mensaje = '';
 $step = 1;
-$correoConfirm = trim($_GET['correo'] ?? '');
+$correoConfirm = '';
 $tokenConfirm = '';
-$canalConfirm = 'direccion';
+$canalConfirm = 'correo';
+$usuarioEncontrado = null;
+$busquedaPrevia = '';
+$emailServiceReady = is_email_service_configured();
+
+$cargarUsuarioActivoPorId = static function (PDO $pdo, int $uid): ?array {
+    $stmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, estado FROM usuario WHERE id = :id LIMIT 1');
+    $stmt->execute(['id' => $uid]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        return null;
+    }
+    $activo = $row['estado'] === true || $row['estado'] === 't' || $row['estado'] === 1 || $row['estado'] === '1';
+    return $activo ? $row : null;
+};
+
+if (isset($_GET['reiniciar'])) {
+    unset($_SESSION['recovery_lookup']);
+    save_stateless_session();
+}
 
 // Soporte para enlace seguro enviado por correo (?token=...)
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && !empty($_GET['token'])) {
@@ -63,18 +83,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && !empty($_GET['token'])) {
         $tokenRow = $tokenStmt->fetch();
 
         if ($tokenRow && !empty($tokenRow['estado']) && (int) $tokenRow['intentos_fallidos'] < $maxIntentosCodigo) {
-            $step = 2;
+            $step = 3;
             $tokenConfirm = $rawToken;
             $correoConfirm = $tokenRow['correo'];
             $canalConfirm = 'correo';
         } else {
-            $error = 'El enlace de recuperación es inválido o ha expirado. Solicita uno nuevo.';
+            $error = 'El enlace de recuperación es inválido o ha expirado. Busca tu cuenta nuevamente.';
         }
     } else {
         $error = 'El enlace de recuperación no es válido.';
     }
-} elseif ($correoConfirm !== '') {
-    $step = 2;
+} elseif ($_SERVER['REQUEST_METHOD'] === 'GET' && !empty($_SESSION['recovery_lookup'])) {
+    $lookup = $_SESSION['recovery_lookup'];
+    if (is_array($lookup) && (int) ($lookup['expires'] ?? 0) > time()) {
+        $found = $cargarUsuarioActivoPorId($pdo, (int) ($lookup['uid'] ?? 0));
+        if ($found && is_routable_email((string) $found['correo'])) {
+            $usuarioEncontrado = $found;
+            $step = 2;
+        }
+    }
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -83,26 +110,105 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!hash_equals($csrfToken, $postedCsrf)) {
         $error = 'Sesión de formulario inválida o expirada. Recarga la página e inténtalo de nuevo.';
-    } elseif ($action === 'solicitar') {
-        $correo = trim((string) ($_POST['correo'] ?? ''));
-        if ($correo === '' || !filter_var($correo, FILTER_VALIDATE_EMAIL)) {
-            $error = 'Por favor ingresa un correo electrónico válido.';
+    } elseif ($action === 'buscar_cuenta') {
+        $identificador = trim((string) ($_POST['identificador'] ?? ''));
+        $busquedaPrevia = $identificador;
+
+        if ($identificador === '') {
+            $error = 'Ingresa tu correo electrónico institucional o tu número de celular vinculado.';
         } else {
-            $stmt = $pdo->prepare('SELECT id, nombres, correo, rol, estado FROM usuario WHERE LOWER(TRIM(correo)) = LOWER(:correo) LIMIT 1');
-            $stmt->execute(['correo' => $correo]);
-            $usuario = $stmt->fetch();
+            $esCorreo = strpos($identificador, '@') !== false;
+            $usuario = null;
 
-            $estadoActivo = $usuario && (
-                $usuario['estado'] === true
-                || $usuario['estado'] === 't'
-                || $usuario['estado'] === 1
-                || $usuario['estado'] === '1'
-            );
-
-            if (!$usuario || !$estadoActivo) {
-                $error = 'No se encontró ninguna cuenta activa con ese correo electrónico.';
+            if ($esCorreo) {
+                if (!filter_var($identificador, FILTER_VALIDATE_EMAIL)) {
+                    $error = 'El formato del correo electrónico no es válido.';
+                } else {
+                    $stmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, estado FROM usuario WHERE LOWER(TRIM(correo)) = LOWER(:correo) LIMIT 1');
+                    $stmt->execute(['correo' => $identificador]);
+                    $usuario = $stmt->fetch() ?: null;
+                }
             } else {
-                // Evitar spam de solicitudes repetidas en menos de 60 segundos
+                $telNorm = normalize_phone_number($identificador);
+                if (!is_valid_phone_number($telNorm)) {
+                    $error = 'Ingresa un correo electrónico válido o un número de celular de 9 dígitos.';
+                } else {
+                    $stmt = $pdo->prepare(
+                        "SELECT id, nombres, correo, telefono, rol, estado
+                         FROM usuario
+                         WHERE telefono = :tel
+                            OR REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '', 'g') = :tel
+                         LIMIT 1"
+                    );
+                    $stmt->execute(['tel' => $telNorm]);
+                    $usuario = $stmt->fetch() ?: null;
+                }
+            }
+
+            if ($error === '') {
+                $estadoActivo = $usuario && (
+                    $usuario['estado'] === true
+                    || $usuario['estado'] === 't'
+                    || $usuario['estado'] === 1
+                    || $usuario['estado'] === '1'
+                );
+
+                if (!$usuario || !$estadoActivo) {
+                    $error = 'No encontramos una cuenta activa con ese correo o número de teléfono.';
+                } elseif (!is_routable_email((string) $usuario['correo'])) {
+                    registrar_auditoria(
+                        'solicitud_reseteo_bloqueada',
+                        "Recuperación bloqueada para {$usuario['correo']} por no contar con un correo electrónico real y activo.",
+                        (int) $usuario['id']
+                    );
+                    $error = 'Esta cuenta no tiene un correo institucional real válido vinculado. Solicita a Dirección que actualice tu correo real en el módulo de Permisos.';
+                } else {
+                    $_SESSION['recovery_lookup'] = [
+                        'uid' => (int) $usuario['id'],
+                        'via' => $esCorreo ? 'correo' : 'telefono',
+                        'expires' => time() + 600,
+                    ];
+                    save_stateless_session();
+                    $usuarioEncontrado = $usuario;
+                    $step = 2;
+                }
+            }
+        }
+    } elseif ($action === 'enviar_codigo') {
+        $lookup = $_SESSION['recovery_lookup'] ?? null;
+        $uid = is_array($lookup) && (int) ($lookup['expires'] ?? 0) > time() ? (int) ($lookup['uid'] ?? 0) : 0;
+        $usuario = $uid > 0 ? $cargarUsuarioActivoPorId($pdo, $uid) : null;
+        $metodo = (string) ($_POST['metodo'] ?? 'correo');
+
+        if (!$usuario || !is_routable_email((string) $usuario['correo'])) {
+            unset($_SESSION['recovery_lookup']);
+            save_stateless_session();
+            $step = 1;
+            $error = 'La búsqueda de cuenta expiró o el correo no es válido. Vuelve a buscar tu cuenta.';
+        } else {
+            $usuarioEncontrado = $usuario;
+            $step = 2;
+            $rolUsuario = strtolower((string) ($usuario['rol'] ?? 'asistente'));
+            $esDirectivo = in_array($rolUsuario, ['director', 'hiperadmin', 'administrador'], true);
+
+            if (!in_array($metodo, ['correo', 'direccion'], true)) {
+                $metodo = 'correo';
+            }
+            if ($esDirectivo && $metodo !== 'correo') {
+                $metodo = 'correo';
+            }
+
+            // Si eligió autorización de Dirección y buscó por correo teniendo teléfono, verificar últimos 3 dígitos para mayor seguridad
+            $via = (string) ($lookup['via'] ?? 'correo');
+            $telRegistrado = normalize_phone_number((string) ($usuario['telefono'] ?? ''));
+            if ($metodo === 'direccion' && $via === 'correo' && $telRegistrado !== '') {
+                $ultimos3 = trim((string) ($_POST['ultimos_digitos'] ?? ''));
+                if ($ultimos3 !== substr($telRegistrado, -3)) {
+                    $error = 'Los últimos 3 dígitos del número de teléfono vinculado no coinciden.';
+                }
+            }
+
+            if ($error === '') {
                 $recentStmt = $pdo->prepare(
                     "SELECT id FROM solicitud_reseteo_password
                      WHERE usuario_id = :uid
@@ -112,28 +218,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 );
                 $recentStmt->execute(['uid' => $usuario['id']]);
                 if ($recentStmt->fetchColumn()) {
-                    $error = 'Ya existe una solicitud reciente para esta cuenta. Espera 1 minuto antes de generar otra.';
+                    $error = 'Ya existe una solicitud reciente para esta cuenta. Espera 1 minuto antes de volver a intentarlo.';
                 } else {
-                    $rolUsuario = strtolower((string) ($usuario['rol'] ?? 'asistente'));
-                    $esDirectivo = in_array($rolUsuario, ['director', 'hiperadmin', 'administrador'], true);
                     $rawIp = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? '';
                     $ip = trim(explode(',', $rawIp)[0]);
                     if (!filter_var($ip, FILTER_VALIDATE_IP)) {
                         $ip = null;
                     }
 
-                    if ($esDirectivo) {
-                        // Dirección / Hiperadmin: solo vía correo real verificado (nunca en pantalla ni en panel de permisos)
-                        if (!is_routable_email($usuario['correo']) || !is_email_service_configured()) {
-                            registrar_auditoria(
-                                'solicitud_reseteo_bloqueada',
-                                "Intento de recuperación para cuenta directiva {$usuario['correo']} bloqueado por falta de correo enrutable o proveedor de envío.",
-                                (int) $usuario['id']
-                            );
-                            $error = 'Por seguridad, las cuentas de Dirección solo se recuperan mediante correo electrónico real y proveedor de envío configurado (RESEND_API_KEY o BREVO_API_KEY).';
+                    if ($metodo === 'correo') {
+                        if (!$emailServiceReady) {
+                            $error = 'El envío automático por correo aún no está configurado en el servidor (RESEND_API_KEY o BREVO_API_KEY).' . ($esDirectivo ? '' : ' Puedes usar la verificación con Dirección.');
                         } else {
-                            $cancelOld = $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'rechazada' WHERE usuario_id = :uid AND estado = 'pendiente'");
-                            $cancelOld->execute(['uid' => $usuario['id']]);
+                            $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'rechazada' WHERE usuario_id = :uid AND estado = 'pendiente'")
+                                ->execute(['uid' => $usuario['id']]);
 
                             $codigo = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
                             $token = bin2hex(random_bytes(32));
@@ -164,17 +262,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 error_log('Error al enviar correo de recuperación: ' . ($sendResult['error'] ?? 'desconocido'));
                                 $error = 'No se pudo enviar el correo de verificación en este momento. Inténtalo nuevamente más tarde.';
                             } else {
-                                registrar_auditoria('solicitud_reseteo_correo', "Envió código de recuperación al correo {$usuario['correo']}.", (int) $usuario['id']);
-                                $step = 2;
+                                registrar_auditoria('solicitud_reseteo_correo', "Envió código de recuperación al correo {$usuario['correo']} (vía búsqueda: {$via}).", (int) $usuario['id']);
+                                $step = 3;
                                 $correoConfirm = $usuario['correo'];
                                 $canalConfirm = 'correo';
-                                $mensaje = "Se envió un código de autorización y enlace seguro a tu correo electrónico. Expira en {$minutosExpiracion} minutos.";
+                                $mensaje = 'Enviamos un código de 6 dígitos y un enlace directo a ' . mask_email_address($usuario['correo']) . ". Expira en {$minutosExpiracion} minutos.";
                             }
                         }
                     } else {
-                        // Asistente: autorización exclusiva desde el panel de Dirección (nunca visible en esta pantalla)
-                        $cancelOld = $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'rechazada' WHERE usuario_id = :uid AND estado = 'pendiente'");
-                        $cancelOld->execute(['uid' => $usuario['id']]);
+                        $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'rechazada' WHERE usuario_id = :uid AND estado = 'pendiente'")
+                            ->execute(['uid' => $usuario['id']]);
 
                         $codigo = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
                         $token = bin2hex(random_bytes(32));
@@ -190,12 +287,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             'ip_solicitud' => $ip,
                         ]);
 
-                        registrar_auditoria('solicitud_reseteo', "Generó solicitud de reseteo para {$usuario['correo']} (autorización en Dirección).", (int) $usuario['id']);
+                        registrar_auditoria('solicitud_reseteo', "Generó solicitud de reseteo para {$usuario['correo']} (autorización en Dirección, vía búsqueda: {$via}).", (int) $usuario['id']);
 
-                        $step = 2;
+                        $step = 3;
                         $correoConfirm = $usuario['correo'];
                         $canalConfirm = 'direccion';
-                        $mensaje = "Solicitud registrada. Por seguridad, pide a la Dirección el código de autorización de 6 dígitos desde su panel de Permisos (válido por {$minutosExpiracion} minutos).";
+                        $mensaje = "Solicitud registrada. Pide a la Dirección el código de autorización de 6 dígitos desde su panel de Permisos (válido por {$minutosExpiracion} minutos).";
                     }
                 }
             }
@@ -204,19 +301,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $correo = trim((string) ($_POST['correo'] ?? ''));
         $codigo = trim((string) ($_POST['codigo'] ?? ''));
         $token = trim((string) ($_POST['token'] ?? ''));
+        $canal = trim((string) ($_POST['canal'] ?? 'correo'));
         $password = (string) ($_POST['password'] ?? '');
         $passwordConfirm = (string) ($_POST['password_confirm'] ?? '');
 
-        $step = 2;
+        $step = 3;
         $correoConfirm = $correo;
         $tokenConfirm = $token;
         $esModoToken = $token !== '' && preg_match('/^[a-f0-9]{64}$/', $token);
-        $canalConfirm = $esModoToken ? 'correo' : 'direccion';
+        $canalConfirm = $esModoToken ? 'correo' : ($canal === 'direccion' ? 'direccion' : 'correo');
 
         if ($correo === '' || (!$esModoToken && $codigo === '') || $password === '') {
             $error = 'Por favor completa todos los campos requeridos.';
         } elseif (!$esModoToken && (strlen($codigo) !== 6 || !ctype_digit($codigo))) {
-            $error = 'El código de autorización debe ser de 6 números.';
+            $error = 'El código de verificación debe ser de 6 dígitos numéricos.';
         } elseif (strlen($password) < 8 || trim($password) === '') {
             $error = 'La nueva contraseña debe tener al menos 8 caracteres válidos.';
         } elseif ($password !== $passwordConfirm) {
@@ -233,8 +331,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 || $usuario['estado'] === '1'
             );
 
-            if (!$usuario || !$estadoActivo) {
-                $error = 'La cuenta no es válida o está desactivada.';
+            if (!$usuario || !$estadoActivo || !is_routable_email((string) $usuario['correo'])) {
+                $error = 'La cuenta no es válida, está desactivada o no tiene un correo real verificado.';
             } else {
                 $checkStmt = $pdo->prepare(
                     "SELECT id, codigo, token, canal, intentos_fallidos
@@ -279,7 +377,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $error = 'Código incorrecto. Se agotaron los intentos permitidos y la solicitud fue cancelada.';
                         } else {
                             $restantes = $maxIntentosCodigo - $nuevosIntentos;
-                            $error = "El código de autorización es incorrecto. Te quedan {$restantes} intento(s).";
+                            $error = "El código de verificación es incorrecto. Te quedan {$restantes} intento(s).";
                         }
                     } else {
                         $pdo->beginTransaction();
@@ -302,6 +400,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             throw $txErr;
                         }
 
+                        unset($_SESSION['recovery_lookup']);
+                        save_stateless_session();
                         registrar_auditoria('password_restablecida', "Contraseña restablecida exitosamente para {$usuario['correo']}.", (int) $usuario['id']);
 
                         header("Location: {$publicPath}login.php?recuperado=1");
@@ -324,27 +424,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="<?= htmlspecialchars($publicPath) ?>assets/css/recuperar_password.css?v=2">
+    <link rel="stylesheet" href="<?= htmlspecialchars($publicPath) ?>assets/css/recuperar_password.css?v=3">
 </head>
-<body class="recovery-page d-flex align-items-center justify-content-center">
+<body class="recovery-page d-flex align-items-center justify-content-center py-4">
     <main class="recovery-shell">
-        <!-- Encabezado Institucional -->
         <header class="institution-header">
             <img class="institution-logo" src="<?= htmlspecialchars($publicPath) ?>assets/images/logo-institucion.jpg.jpg" alt="Logo I.E. Divino Maestro">
             <h1 class="institution-name">Institución Educativa &quot;Divino Maestro&quot; de Mollepampa-Cajamarca</h1>
         </header>
 
-        <!-- Tarjeta Principal -->
         <div class="recovery-card">
             <div class="d-flex align-items-center justify-content-between mb-3">
                 <span class="badge-intranet">
-                    <i class="bi bi-shield-lock-fill"></i> Recuperación Verificada
+                    <i class="bi bi-shield-lock-fill"></i> Recuperación Segura
                 </span>
-                <span class="text-muted small">Paso <?= $step ?> de 2</span>
+                <span class="text-muted small">Paso <?= $step ?> de 3</span>
             </div>
 
-            <h2 class="h4 fw-bold text-dark mb-1">Recuperar Contraseña</h2>
-            <p class="text-muted small mb-3">Restablecimiento autorizado por Dirección (Asistentes) o vía correo verificado (Dirección).</p>
+            <?php if ($step === 1): ?>
+                <h2 class="h4 fw-bold text-dark mb-1">Encuentra tu cuenta</h2>
+                <p class="text-muted small mb-3">Ingresa tu correo electrónico institucional real o tu número de celular vinculado para buscar tu cuenta.</p>
+            <?php elseif ($step === 2): ?>
+                <h2 class="h4 fw-bold text-dark mb-1">Restablece tu contraseña</h2>
+                <p class="text-muted small mb-3">¿Cómo quieres recibir el código para restablecer tu contraseña?</p>
+            <?php else: ?>
+                <h2 class="h4 fw-bold text-dark mb-1">Código de seguridad y nueva clave</h2>
+                <p class="text-muted small mb-3">Verifica tu identidad y define una contraseña nueva y segura.</p>
+            <?php endif; ?>
 
             <?php if (!empty($error)): ?>
                 <div class="alert alert-danger py-2 px-3 small mb-3 border-0 shadow-sm" role="alert">
@@ -359,23 +465,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <?php endif; ?>
 
             <?php if ($step === 1): ?>
-                <!-- PASO 1: Solicitar verificación -->
+                <!-- PASO 1: Buscar cuenta por correo real o teléfono vinculado -->
                 <form method="POST" class="mt-2">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
-                    <input type="hidden" name="action" value="solicitar">
+                    <input type="hidden" name="action" value="buscar_cuenta">
                     <div class="mb-3">
-                        <label for="correo" class="form-label">Correo electrónico registrado</label>
+                        <label for="identificador" class="form-label">Correo electrónico o número de celular</label>
                         <div class="input-group">
-                            <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-envelope"></i></span>
-                            <input type="email" class="form-control border-start-0" id="correo" name="correo" value="<?= htmlspecialchars($_POST['correo'] ?? '') ?>" placeholder="ejemplo@colegio.com" required autocomplete="email">
+                            <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                            <input type="text" class="form-control border-start-0" id="identificador" name="identificador" value="<?= htmlspecialchars($busquedaPrevia) ?>" placeholder="usuario@colegio.edu.pe o 987654321" required autofocus autocomplete="username">
                         </div>
                         <div class="form-text small mt-1">
-                            El código de autorización no se muestra en pantalla: los asistentes lo reciben de la Dirección y Dirección lo recibe en su correo.
+                            Solo cuentas con correo real activo pueden recuperar su acceso.
                         </div>
                     </div>
 
                     <button type="submit" class="btn btn-primary btn-submit w-100">
-                        Solicitar Código de Verificación &rarr;
+                        Buscar Cuenta <i class="bi bi-arrow-right ms-1"></i>
                     </button>
 
                     <div class="text-center mt-3">
@@ -385,15 +491,91 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     </div>
                 </form>
 
+            <?php elseif ($step === 2 && $usuarioEncontrado): ?>
+                <!-- PASO 2: Tarjeta de cuenta encontrada + selección de método (estilo Facebook) -->
+                <?php
+                $rolUsr = strtolower((string) ($usuarioEncontrado['rol'] ?? 'asistente'));
+                $esDirectivo = in_array($rolUsr, ['director', 'hiperadmin', 'administrador'], true);
+                $rolEtiqueta = $rolUsr === 'hiperadmin' ? 'Hiperadministrador' : ($esDirectivo ? 'Dirección' : 'Asistente');
+                $maskedEmail = mask_email_address((string) $usuarioEncontrado['correo']);
+                $telVinculado = normalize_phone_number((string) ($usuarioEncontrado['telefono'] ?? ''));
+                $maskedPhone = $telVinculado !== '' ? mask_phone_number($telVinculado) : '';
+                $viaBusqueda = (string) ($_SESSION['recovery_lookup']['via'] ?? 'correo');
+                $iniciales = '';
+                foreach (array_slice(preg_split('/\s+/', trim((string) $usuarioEncontrado['nombres'])) ?: [], 0, 2) as $part) {
+                    $iniciales .= mb_strtoupper(mb_substr($part, 0, 1, 'UTF-8'), 'UTF-8');
+                }
+                if ($iniciales === '') {
+                    $iniciales = 'US';
+                }
+                ?>
+                <div class="account-preview-card mb-3">
+                    <div class="account-avatar"><?= htmlspecialchars($iniciales) ?></div>
+                    <div class="flex-grow-1 min-w-0">
+                        <div class="fw-bold text-dark text-truncate"><?= htmlspecialchars(mask_person_name((string) $usuarioEncontrado['nombres'])) ?></div>
+                        <div class="small text-muted"><?= htmlspecialchars($rolEtiqueta) ?> · <?= htmlspecialchars($maskedEmail) ?></div>
+                        <?php if ($maskedPhone !== ''): ?>
+                            <div class="small text-primary font-monospace"><i class="bi bi-phone me-1"></i><?= htmlspecialchars($maskedPhone) ?></div>
+                        <?php endif; ?>
+                    </div>
+                    <a href="<?= htmlspecialchars($publicPath) ?>recuperar_password.php?reiniciar=1" class="btn btn-sm btn-outline-secondary" style="border-radius: 8px; white-space: nowrap;">
+                        ¿No eres tú?
+                    </a>
+                </div>
+
+                <form method="POST" class="mt-2">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                    <input type="hidden" name="action" value="enviar_codigo">
+
+                    <div class="d-flex flex-column gap-2 mb-3">
+                        <label class="method-option <?= $emailServiceReady ? '' : 'disabled' ?>">
+                            <input class="form-check-input mt-1" type="radio" name="metodo" value="correo" <?= $emailServiceReady ? 'checked' : 'disabled' ?>>
+                            <div>
+                                <div class="fw-semibold text-dark small">
+                                    <i class="bi bi-envelope-check-fill text-primary me-1"></i> Enviar código por correo electrónico
+                                </div>
+                                <div class="text-muted font-monospace" style="font-size: 0.8rem;"><?= htmlspecialchars($maskedEmail) ?></div>
+                                <?php if (!$emailServiceReady): ?>
+                                    <div class="text-danger mt-1" style="font-size: 0.75rem;">Proveedor de correo no configurado en este servidor (RESEND_API_KEY / BREVO_API_KEY).</div>
+                                <?php endif; ?>
+                            </div>
+                        </label>
+
+                        <?php if (!$esDirectivo): ?>
+                            <label class="method-option">
+                                <input class="form-check-input mt-1" type="radio" name="metodo" value="direccion" <?= !$emailServiceReady ? 'checked' : '' ?>>
+                                <div class="w-100">
+                                    <div class="fw-semibold text-dark small">
+                                        <i class="bi bi-shield-check text-warning me-1"></i> Solicitar código de autorización a Dirección
+                                    </div>
+                                    <div class="text-muted" style="font-size: 0.78rem;">
+                                        Dirección verá la solicitud en Permisos junto con tu teléfono<?= $maskedPhone !== '' ? ' (' . htmlspecialchars($maskedPhone) . ')' : '' ?>.
+                                    </div>
+                                    <?php if ($viaBusqueda === 'correo' && $telVinculado !== ''): ?>
+                                        <div class="mt-2">
+                                            <label class="form-label small mb-1 text-dark" for="ultimos_digitos">Confirma los últimos 3 dígitos de tu celular (<?= htmlspecialchars($maskedPhone) ?>):</label>
+                                            <input type="text" class="form-control form-control-sm font-monospace" id="ultimos_digitos" name="ultimos_digitos" maxlength="3" pattern="[0-9]{3}" inputmode="numeric" placeholder="Ej: 321">
+                                        </div>
+                                    <?php endif; ?>
+                                </div>
+                            </label>
+                        <?php endif; ?>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary btn-submit w-100">
+                        Continuar <i class="bi bi-arrow-right ms-1"></i>
+                    </button>
+                </form>
+
             <?php else: ?>
-                <!-- PASO 2: Confirmar código/token y definir nueva contraseña -->
+                <!-- PASO 3: Confirmar código/token y definir nueva contraseña -->
                 <div class="alert alert-light border py-2 px-3 small mb-3 text-muted">
                     <i class="bi bi-info-circle-fill text-primary me-1"></i>
-                    Cuenta: <strong><?= htmlspecialchars($correoConfirm) ?></strong>.
+                    Cuenta: <strong><?= htmlspecialchars(mask_email_address($correoConfirm)) ?></strong>.
                     <?php if ($tokenConfirm !== ''): ?>
                         Enlace de correo verificado. Define tu nueva contraseña.
                     <?php elseif ($canalConfirm === 'correo'): ?>
-                        Ingresa el código de 6 dígitos enviado a tu correo electrónico.
+                        Ingresa el código de 6 dígitos enviado a tu correo electrónico real.
                     <?php else: ?>
                         Solicita a la <strong>Dirección</strong> el código de 6 dígitos generado en su panel de Permisos.
                     <?php endif; ?>
@@ -403,11 +585,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                     <input type="hidden" name="action" value="cambiar">
                     <input type="hidden" name="correo" value="<?= htmlspecialchars($correoConfirm) ?>">
+                    <input type="hidden" name="canal" value="<?= htmlspecialchars($canalConfirm) ?>">
                     <?php if ($tokenConfirm !== ''): ?>
                         <input type="hidden" name="token" value="<?= htmlspecialchars($tokenConfirm) ?>">
                     <?php else: ?>
                         <div class="mb-3">
-                            <label for="codigo" class="form-label">Código de Autorización (6 dígitos)</label>
+                            <label for="codigo" class="form-label">Código de Seguridad (6 dígitos)</label>
                             <input type="text" class="form-control code-input font-monospace" id="codigo" name="codigo" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="------" required autofocus autocomplete="one-time-code">
                             <div class="form-text small text-center mt-1">Máximo <?= $maxIntentosCodigo ?> intentos. Válido por <?= $minutosExpiracion ?> minutos.</div>
                         </div>
@@ -434,8 +617,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     </button>
 
                     <div class="d-flex justify-content-between align-items-center mt-3">
-                        <a href="<?= htmlspecialchars($publicPath) ?>recuperar_password.php" class="back-link">
-                            <i class="bi bi-arrow-repeat"></i> Solicitar otro código
+                        <a href="<?= htmlspecialchars($publicPath) ?>recuperar_password.php?reiniciar=1" class="back-link">
+                            <i class="bi bi-arrow-repeat"></i> Buscar otra cuenta
                         </a>
                         <a href="<?= htmlspecialchars($publicPath) ?>login.php" class="back-link">
                             Volver al Login &rarr;
