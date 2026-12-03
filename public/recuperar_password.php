@@ -2,11 +2,12 @@
 require_once __DIR__ . '/../app/bootstrap.php';
 require_once __DIR__ . '/../app/auth.php';
 require_once __DIR__ . '/../app/services/mail_service.php';
+require_once __DIR__ . '/../app/services/google_oauth_service.php';
 
 $publicPath = defined('PUBLIC_PATH') ? PUBLIC_PATH : '';
 
-// Asegurar estructura de tabla de solicitudes y columna de teléfono vinculado
-asegurar_columna_telefono_usuario($pdo);
+// Asegurar estructura de tabla de solicitudes, teléfono y vinculación Google
+asegurar_esquema_google_usuario($pdo);
 try {
     $pdo->exec(<<<SQL
     CREATE TABLE IF NOT EXISTS solicitud_reseteo_password (
@@ -39,7 +40,11 @@ $csrfToken = $_SESSION['csrf_reset_token'];
 
 $maxIntentosCodigo = 5;
 $minutosExpiracion = 15;
-$error = '';
+$error = (string) ($_SESSION['flash_google_error'] ?? '');
+unset($_SESSION['flash_google_error']);
+if ($error !== '') {
+    save_stateless_session();
+}
 $mensaje = '';
 $step = 1;
 $correoConfirm = '';
@@ -49,9 +54,10 @@ $usuarioEncontrado = null;
 $busquedaPrevia = '';
 $emailServiceReady = is_email_service_configured();
 $smsServiceReady = is_sms_service_configured();
+$googleServiceReady = is_google_oauth_configured();
 
 $cargarUsuarioActivoPorId = static function (PDO $pdo, int $uid): ?array {
-    $stmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado FROM usuario WHERE id = :id LIMIT 1');
+    $stmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado, google_sub, google_email FROM usuario WHERE id = :id LIMIT 1');
     $stmt->execute(['id' => $uid]);
     $row = $stmt->fetch();
     if (!$row) {
@@ -66,16 +72,16 @@ if (isset($_GET['reiniciar'])) {
     save_stateless_session();
 }
 
-// Soporte para enlace seguro enviado por correo (?token=...)
+// Soporte para enlace seguro enviado por correo o verificado con Google (?token=...)
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && !empty($_GET['token'])) {
     $rawToken = trim((string) $_GET['token']);
     if (preg_match('/^[a-f0-9]{64}$/', $rawToken)) {
         $tokenStmt = $pdo->prepare(
-            "SELECT s.id, s.intentos_fallidos, u.correo, u.estado
+            "SELECT s.id, s.canal, s.intentos_fallidos, u.correo, u.estado
              FROM solicitud_reseteo_password s
              JOIN usuario u ON u.id = s.usuario_id
              WHERE s.token = :token
-               AND COALESCE(s.canal, 'direccion') = 'correo'
+               AND COALESCE(s.canal, 'direccion') IN ('correo', 'google')
                AND s.estado = 'pendiente'
                AND s.expira_en > CURRENT_TIMESTAMP
              LIMIT 1"
@@ -87,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && !empty($_GET['token'])) {
             $step = 3;
             $tokenConfirm = $rawToken;
             $correoConfirm = $tokenRow['correo'];
-            $canalConfirm = 'correo';
+            $canalConfirm = (string) ($tokenRow['canal'] ?: 'correo');
         } else {
             $error = 'El enlace de recuperación es inválido o ha expirado. Busca tu cuenta nuevamente.';
         }
@@ -125,7 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!filter_var($identificador, FILTER_VALIDATE_EMAIL)) {
                     $error = 'El formato del correo electrónico no es válido.';
                 } else {
-                    $stmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado FROM usuario WHERE LOWER(TRIM(correo)) = LOWER(:correo) LIMIT 1');
+                    $stmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado, google_sub, google_email FROM usuario WHERE LOWER(TRIM(correo)) = LOWER(:correo) LIMIT 1');
                     $stmt->execute(['correo' => $identificador]);
                     $usuario = $stmt->fetch() ?: null;
                 }
@@ -137,7 +143,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmt = $pdo->prepare(
                         "SELECT id, nombres, correo, telefono, rol, estado,
                                 COALESCE(correo_verificado, FALSE) AS correo_verificado,
-                                COALESCE(telefono_verificado, FALSE) AS telefono_verificado
+                                COALESCE(telefono_verificado, FALSE) AS telefono_verificado,
+                                google_sub, google_email
                          FROM usuario
                          WHERE telefono = :tel
                             OR REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '', 'g') = :tel
@@ -194,8 +201,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $rolUsuario = strtolower((string) ($usuario['rol'] ?? 'asistente'));
             $esDirectivo = in_array($rolUsuario, ['director', 'hiperadmin', 'administrador'], true);
 
-            if (!in_array($metodo, ['correo', 'telefono', 'direccion'], true)) {
+            if (!in_array($metodo, ['correo', 'telefono', 'direccion', 'google'], true)) {
                 $metodo = 'correo';
+            }
+            if ($metodo === 'google') {
+                header("Location: {$publicPath}google_oauth.php?modo=recuperar");
+                exit;
             }
             if ($esDirectivo && $metodo === 'direccion') {
                 $metodo = 'correo';
@@ -348,18 +359,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $correoConfirm = $correo;
         $tokenConfirm = $token;
         $esModoToken = $token !== '' && preg_match('/^[a-f0-9]{64}$/', $token);
-        $canalConfirm = $esModoToken ? 'correo' : (in_array($canal, ['direccion', 'telefono'], true) ? $canal : 'correo');
+        $canalConfirm = $esModoToken ? ($canal === 'google' ? 'google' : 'correo') : (in_array($canal, ['direccion', 'telefono'], true) ? $canal : 'correo');
 
         if ($correo === '' || (!$esModoToken && $codigo === '') || $password === '') {
             $error = 'Por favor completa todos los campos requeridos.';
         } elseif (!$esModoToken && (strlen($codigo) !== 6 || !ctype_digit($codigo))) {
             $error = 'El código de verificación debe ser de 6 dígitos numéricos.';
-        } elseif (strlen($password) < 8 || trim($password) === '') {
-            $error = 'La nueva contraseña debe tener al menos 8 caracteres válidos.';
+        } elseif (strlen($password) < 8 || trim($password) === '' || !preg_match('/[A-Za-z]/', $password) || !preg_match('/[0-9]/', $password)) {
+            $error = 'La nueva contraseña debe tener al menos 8 caracteres e incluir letras y números.';
         } elseif ($password !== $passwordConfirm) {
             $error = 'Las contraseñas ingresadas no coinciden.';
         } else {
-            $stmt = $pdo->prepare('SELECT id, nombres, correo, estado FROM usuario WHERE LOWER(TRIM(correo)) = LOWER(:correo) LIMIT 1');
+            $stmt = $pdo->prepare('SELECT id, nombres, correo, password_hash, estado FROM usuario WHERE LOWER(TRIM(correo)) = LOWER(:correo) LIMIT 1');
             $stmt->execute(['correo' => $correo]);
             $usuario = $stmt->fetch();
 
@@ -372,6 +383,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if (!$usuario || !$estadoActivo || !is_routable_email((string) $usuario['correo'])) {
                 $error = 'La cuenta no es válida, está desactivada o no tiene un correo real verificado.';
+            } elseif (!empty($usuario['password_hash']) && password_verify($password, (string) $usuario['password_hash'])) {
+                $error = 'Por seguridad, la nueva contraseña debe ser diferente a tu contraseña actual.';
             } else {
                 $checkStmt = $pdo->prepare(
                     "SELECT id, codigo, token, canal, intentos_fallidos
@@ -390,7 +403,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $error = 'Se superó el límite de intentos permitidos. Solicita un nuevo código.';
                 } else {
                     $verificacionValida = $esModoToken
-                        ? (($solicitud['canal'] ?? '') === 'correo' && hash_equals((string) $solicitud['token'], $token))
+                        ? (in_array($solicitud['canal'] ?? '', ['correo', 'google'], true) && hash_equals((string) $solicitud['token'], $token))
                         : hash_equals((string) $solicitud['codigo'], $codigo);
 
                     if (!$verificacionValida) {
@@ -536,6 +549,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         Buscar Cuenta <i class="bi bi-arrow-right ms-1"></i>
                     </button>
 
+                    <?php if ($googleServiceReady): ?>
+                        <div class="d-flex align-items-center my-3 text-muted small">
+                            <hr class="flex-grow-1 m-0">
+                            <span class="px-2">o verifica directamente</span>
+                            <hr class="flex-grow-1 m-0">
+                        </div>
+                        <a href="<?= htmlspecialchars($publicPath) ?>google_oauth.php?modo=recuperar" class="btn btn-outline-dark w-100 fw-semibold d-inline-flex align-items-center justify-content-center gap-2" style="border-radius: 10px; padding: 0.65rem 1rem;">
+                            <i class="bi bi-google text-danger"></i> Verificar con mi cuenta de Google
+                        </a>
+                    <?php endif; ?>
+
                     <div class="text-center mt-3">
                         <a href="<?= htmlspecialchars($publicPath) ?>login.php" class="back-link">
                             <i class="bi bi-arrow-left"></i> Volver a Iniciar Sesión
@@ -592,8 +616,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <input type="hidden" name="action" value="enviar_codigo">
 
                     <div class="d-flex flex-column gap-2 mb-3">
+                        <label class="method-option <?= $googleServiceReady ? '' : 'disabled' ?>">
+                            <input class="form-check-input mt-1" type="radio" name="metodo" value="google" <?= $googleServiceReady ? 'checked' : 'disabled' ?>>
+                            <div>
+                                <div class="fw-semibold text-dark small">
+                                    <i class="bi bi-google text-danger me-1"></i> Verificar identidad con Google (Alta seguridad)
+                                </div>
+                                <div class="text-muted" style="font-size: 0.78rem;">
+                                    Confirma tu identidad iniciando sesión en Google con <?= !empty($usuarioEncontrado['google_email']) ? htmlspecialchars(mask_email_address((string) $usuarioEncontrado['google_email'])) : htmlspecialchars($maskedEmail) ?>.
+                                </div>
+                                <?php if (!$googleServiceReady): ?>
+                                    <div class="text-muted mt-1" style="font-size: 0.75rem;">Disponible al configurar <code>GOOGLE_CLIENT_ID</code> y <code>GOOGLE_CLIENT_SECRET</code>.</div>
+                                <?php endif; ?>
+                            </div>
+                        </label>
+
                         <label class="method-option <?= $emailServiceReady ? '' : 'disabled' ?>">
-                            <input class="form-check-input mt-1" type="radio" name="metodo" value="correo" <?= $emailServiceReady ? 'checked' : 'disabled' ?>>
+                            <input class="form-check-input mt-1" type="radio" name="metodo" value="correo" <?= (!$googleServiceReady && $emailServiceReady) ? 'checked' : ($emailServiceReady ? '' : 'disabled') ?>>
                             <div>
                                 <div class="fw-semibold text-dark small">
                                     <i class="bi bi-envelope-check-fill text-primary me-1"></i> Enviar código por correo electrónico
@@ -607,7 +646,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                         <?php if ($telVinculado !== ''): ?>
                             <label class="method-option <?= $smsServiceReady ? '' : 'disabled' ?>">
-                                <input class="form-check-input mt-1" type="radio" name="metodo" value="telefono" <?= (!$emailServiceReady && $smsServiceReady) ? 'checked' : ($smsServiceReady ? '' : 'disabled') ?>>
+                                <input class="form-check-input mt-1" type="radio" name="metodo" value="telefono" <?= (!$googleServiceReady && !$emailServiceReady && $smsServiceReady) ? 'checked' : ($smsServiceReady ? '' : 'disabled') ?>>
                                 <div>
                                     <div class="fw-semibold text-dark small">
                                         <i class="bi bi-chat-dots-fill text-success me-1"></i> Enviar código por SMS / WhatsApp al celular
@@ -622,7 +661,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                         <?php if (!$esDirectivo): ?>
                             <label class="method-option">
-                                <input class="form-check-input mt-1" type="radio" name="metodo" value="direccion" <?= !$emailServiceReady ? 'checked' : '' ?>>
+                                <input class="form-check-input mt-1" type="radio" name="metodo" value="direccion" <?= (!$googleServiceReady && !$emailServiceReady && !$smsServiceReady) ? 'checked' : '' ?>>
                                 <div class="w-100">
                                     <div class="fw-semibold text-dark small">
                                         <i class="bi bi-shield-check text-warning me-1"></i> Solicitar código de autorización a Dirección
@@ -652,7 +691,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <i class="bi bi-info-circle-fill text-primary me-1"></i>
                     Cuenta: <strong><?= htmlspecialchars(mask_email_address($correoConfirm)) ?></strong>.
                     <?php if ($tokenConfirm !== ''): ?>
-                        Enlace de correo verificado. Define tu nueva contraseña.
+                        <?= $canalConfirm === 'google' ? 'Identidad verificada con Google. Define tu nueva contraseña segura.' : 'Enlace de correo verificado. Define tu nueva contraseña.' ?>
                     <?php elseif ($canalConfirm === 'correo'): ?>
                         Ingresa el código de 6 dígitos enviado a tu correo electrónico real.
                     <?php elseif ($canalConfirm === 'telefono'): ?>

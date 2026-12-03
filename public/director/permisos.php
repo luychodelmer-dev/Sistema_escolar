@@ -4,9 +4,10 @@ require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
 require_once __DIR__ . '/../../app/services/mail_service.php';
 require_once __DIR__ . '/../../app/services/verification_service.php';
+require_once __DIR__ . '/../../app/services/google_oauth_service.php';
 
 require_director();
-asegurar_columna_telefono_usuario($pdo);
+asegurar_esquema_google_usuario($pdo);
 
 // Asegurar existencia de columnas modulo, icono y orden en la tabla permisos
 try {
@@ -287,6 +288,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      telefono = :telefono,
                      correo_verificado = CASE WHEN :cambio_correo THEN FALSE ELSE correo_verificado END,
                      correo_verificado_en = CASE WHEN :cambio_correo THEN NULL ELSE correo_verificado_en END,
+                     google_sub = CASE WHEN :cambio_correo THEN NULL ELSE google_sub END,
+                     google_email = CASE WHEN :cambio_correo THEN NULL ELSE google_email END,
+                     google_vinculado_en = CASE WHEN :cambio_correo THEN NULL ELSE google_vinculado_en END,
                      telefono_verificado = CASE WHEN :cambio_tel THEN FALSE ELSE telefono_verificado END,
                      telefono_verificado_en = CASE WHEN :cambio_tel THEN NULL ELSE telefono_verificado_en END,
                      actualizado_en = CURRENT_TIMESTAMP
@@ -346,10 +350,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$usuarioActualStmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado FROM usuario WHERE id = :id LIMIT 1');
+$usuarioActualStmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado, google_sub, google_email FROM usuario WHERE id = :id LIMIT 1');
 $usuarioActualStmt->execute(['id' => (int) ($_SESSION['user_id'] ?? 0)]);
 $usuarioActual = $usuarioActualStmt->fetch();
-$asistentes = $pdo->query("SELECT id, nombres, correo, telefono, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado FROM usuario WHERE rol = 'asistente' ORDER BY nombres")->fetchAll();
+$asistentes = $pdo->query("SELECT id, nombres, correo, telefono, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado, google_sub, google_email FROM usuario WHERE rol = 'asistente' ORDER BY nombres")->fetchAll();
 try {
     $asignaciones = $pdo->query(
         'SELECT asignacion.usuario_id, permiso.id AS permiso_id, permiso.codigo, permiso.nombre, COALESCE(permiso.modulo, \'general\') AS modulo
@@ -792,6 +796,9 @@ try {
                                             <span class="badge bg-success-subtle text-success border border-success-subtle ms-1" style="font-size: 0.7rem;"><i class="bi bi-patch-check-fill"></i> Verificado</span>
                                         <?php else: ?>
                                             <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1" style="font-size: 0.7rem;">Sin verificar</span>
+                                        <?php endif; ?>
+                                        <?php if (!empty($asistente['google_sub'])): ?>
+                                            <span class="badge bg-light text-dark border ms-1" style="font-size: 0.7rem;" title="<?= htmlspecialchars((string) ($asistente['google_email'] ?? '')) ?>"><i class="bi bi-google text-danger"></i> Google</span>
                                         <?php endif; ?>
                                     </div>
                                     <div class="small font-monospace mt-1 <?= !empty($asistente['telefono']) ? 'text-primary' : 'text-warning-emphasis' ?>">

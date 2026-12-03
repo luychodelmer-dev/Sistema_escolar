@@ -9,6 +9,9 @@ CREATE TABLE IF NOT EXISTS usuario (
     correo_verificado_en TIMESTAMP,
     telefono_verificado BOOLEAN NOT NULL DEFAULT FALSE,
     telefono_verificado_en TIMESTAMP,
+    google_sub VARCHAR(64),
+    google_email VARCHAR(150),
+    google_vinculado_en TIMESTAMP,
     password_hash VARCHAR(255) NOT NULL,
     rol VARCHAR(20) NOT NULL CHECK (rol IN ('director', 'asistente', 'hiperadmin')),
     estado BOOLEAN NOT NULL DEFAULT TRUE,
@@ -23,7 +26,11 @@ ALTER TABLE usuario ADD COLUMN IF NOT EXISTS correo_verificado BOOLEAN NOT NULL 
 ALTER TABLE usuario ADD COLUMN IF NOT EXISTS correo_verificado_en TIMESTAMP;
 ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono_verificado BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono_verificado_en TIMESTAMP;
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS google_sub VARCHAR(64);
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS google_email VARCHAR(150);
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS google_vinculado_en TIMESTAMP;
 CREATE UNIQUE INDEX IF NOT EXISTS usuario_telefono_unique ON usuario (telefono) WHERE telefono IS NOT NULL AND telefono <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS usuario_google_sub_unique ON usuario (google_sub) WHERE google_sub IS NOT NULL AND google_sub <> '';
 
 CREATE TABLE IF NOT EXISTS verificacion_contacto (
     id BIGSERIAL PRIMARY KEY,

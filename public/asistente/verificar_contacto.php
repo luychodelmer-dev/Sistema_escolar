@@ -8,8 +8,12 @@ require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
 
 $usuarioId = (int) ($_SESSION['user_id'] ?? 0);
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
-$mensaje = '';
-$error = '';
+$mensaje = (string) ($_SESSION['flash_google_success'] ?? '');
+$error = (string) ($_SESSION['flash_google_error'] ?? '');
+unset($_SESSION['flash_google_success'], $_SESSION['flash_google_error']);
+if ($mensaje !== '' || $error !== '') {
+    save_stateless_session();
+}
 
 $usuario = obtener_estado_verificacion_usuario($pdo, $usuarioId);
 if (!$usuario) {
@@ -37,15 +41,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 $cambio = strtolower(trim((string) $usuario['correo'])) !== strtolower($nuevoCorreo);
                 if ($cambio) {
-                    $pdo->prepare('UPDATE usuario SET correo = :correo, correo_verificado = FALSE, correo_verificado_en = NULL, actualizado_en = CURRENT_TIMESTAMP WHERE id = :id')
+                    $pdo->prepare('UPDATE usuario SET correo = :correo, correo_verificado = FALSE, correo_verificado_en = NULL, google_sub = NULL, google_email = NULL, google_vinculado_en = NULL, actualizado_en = CURRENT_TIMESTAMP WHERE id = :id')
                         ->execute(['correo' => $nuevoCorreo, 'id' => $usuarioId]);
                     $pdo->prepare("UPDATE verificacion_contacto SET estado = 'cancelado' WHERE usuario_id = :id AND tipo = 'correo' AND estado = 'pendiente'")
                         ->execute(['id' => $usuarioId]);
                     registrar_auditoria('actualizar_correo_propio', "Actualizó su correo a {$nuevoCorreo} (pendiente de verificación).", $usuarioId);
-                    $mensaje = 'Correo actualizado. Ahora solicita el código de verificación para confirmarlo.';
+                    $mensaje = 'Correo actualizado. Ahora solicita el código de verificación o vincula con Google para confirmarlo.';
                 } else {
                     $mensaje = 'Tu correo se mantiene sin cambios.';
                 }
+            } elseif ($action === 'desvincular_google') {
+                $pdo->prepare('UPDATE usuario SET google_sub = NULL, google_email = NULL, google_vinculado_en = NULL, actualizado_en = CURRENT_TIMESTAMP WHERE id = :id')
+                    ->execute(['id' => $usuarioId]);
+                registrar_auditoria('desvincular_google', 'Desvinculó su cuenta Google del perfil.', $usuarioId);
+                $mensaje = 'Cuenta de Google desvinculada correctamente.';
             } elseif ($action === 'actualizar_telefono') {
                 $nuevoTel = normalize_phone_number((string) ($_POST['telefono'] ?? ''));
                 if (!is_valid_phone_number($nuevoTel)) {
@@ -113,6 +122,7 @@ $verifTelActiva = $pendienteTel->fetch();
 
 $emailReady = is_email_service_configured();
 $smsReady = is_sms_service_configured();
+$googleReady = is_google_oauth_configured();
 $esDirectivo = in_array(strtolower((string) ($usuario['rol'] ?? '')), ['director', 'hiperadmin', 'administrador'], true);
 ?>
 <!DOCTYPE html>
@@ -228,6 +238,45 @@ $esDirectivo = in_array(strtolower((string) ($usuario['rol'] ?? '')), ['director
                         </form>
                     <?php endif; ?>
                 <?php endif; ?>
+
+                <div class="mt-3 pt-3 border-top">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <span class="small fw-bold text-dark"><i class="bi bi-google text-danger me-1"></i> Vinculación con API de Google</span>
+                        <?php if (!empty($usuario['google_sub'])): ?>
+                            <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                <i class="bi bi-check-circle-fill me-1"></i> Vinculado
+                            </span>
+                        <?php else: ?>
+                            <span class="badge bg-light text-secondary border">No vinculado</span>
+                        <?php endif; ?>
+                    </div>
+                    <?php if (!empty($usuario['google_sub'])): ?>
+                        <div class="p-2 px-3 bg-light rounded-3 border small d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <div>
+                                <div class="fw-semibold text-dark font-monospace"><?= htmlspecialchars((string) ($usuario['google_email'] ?: $usuario['correo'])) ?></div>
+                                <div class="text-muted" style="font-size: 0.75rem;">Permite recuperar tu contraseña verificando identidad con Google.</div>
+                            </div>
+                            <form method="POST" class="m-0" onsubmit="return confirm('¿Desvincular tu cuenta de Google?');">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <input type="hidden" name="action" value="desvincular_google">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Desvincular</button>
+                            </form>
+                        </div>
+                    <?php elseif ($googleReady): ?>
+                        <div class="d-grid gap-2">
+                            <a href="../google_oauth.php?modo=vincular" class="btn btn-outline-dark fw-semibold d-inline-flex align-items-center justify-content-center gap-2" style="border-radius: 9px;">
+                                <i class="bi bi-google text-danger"></i> Vincular y Verificar con Google
+                            </a>
+                            <a href="../google_oauth.php?modo=vincular&amp;sync_email=1" class="btn btn-sm btn-light border text-secondary">
+                                Usar otra cuenta Google y actualizar mi correo principal
+                            </a>
+                        </div>
+                    <?php else: ?>
+                        <div class="text-muted small">
+                            Configura <code>GOOGLE_CLIENT_ID</code> y <code>GOOGLE_CLIENT_SECRET</code> en el servidor para habilitar la vinculación directa con Google.
+                        </div>
+                    <?php endif; ?>
+                </div>
             </section>
         </div>
 

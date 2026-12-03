@@ -5,6 +5,7 @@
  */
 
 require_once __DIR__ . '/mail_service.php';
+require_once __DIR__ . '/google_oauth_service.php';
 
 /**
  * Construye la URL base del sitio actual (local o Vercel).
@@ -24,11 +25,12 @@ function verification_base_url(): string
  */
 function obtener_estado_verificacion_usuario(PDO $pdo, int $usuarioId): ?array
 {
-    asegurar_columna_telefono_usuario($pdo);
+    asegurar_esquema_google_usuario($pdo);
     $stmt = $pdo->prepare(
         'SELECT id, nombres, correo, telefono, rol,
                 COALESCE(correo_verificado, FALSE) AS correo_verificado, correo_verificado_en,
-                COALESCE(telefono_verificado, FALSE) AS telefono_verificado, telefono_verificado_en
+                COALESCE(telefono_verificado, FALSE) AS telefono_verificado, telefono_verificado_en,
+                google_sub, google_email, google_vinculado_en
          FROM usuario
          WHERE id = :id
          LIMIT 1'
