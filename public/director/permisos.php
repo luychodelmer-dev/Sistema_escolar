@@ -409,13 +409,13 @@ try {
     $solicitudesPendientes = $pdo->query(
         "SELECT s.id, s.usuario_id, s.codigo, s.ip_solicitud, s.creado_en, s.expira_en,
                 GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (s.expira_en - CURRENT_TIMESTAMP)) / 60))::int AS min_restantes,
-                u.nombres, u.correo, u.telefono
+                u.nombres, u.correo, u.telefono, u.rol
          FROM solicitud_reseteo_password s
          JOIN usuario u ON u.id = s.usuario_id
          WHERE s.estado = 'pendiente'
            AND s.expira_en > CURRENT_TIMESTAMP
            AND COALESCE(s.canal, 'direccion') = 'direccion'
-           AND u.rol = 'asistente'
+           AND u.rol IN ('asistente', 'director', 'hiperadmin')
          ORDER BY s.creado_en DESC"
     )->fetchAll();
 } catch (Throwable $e) {
@@ -510,22 +510,40 @@ try {
                     </thead>
                     <tbody>
                         <?php foreach ($solicitudesPendientes as $sol): ?>
+                            <?php
+                            $solRol = strtolower((string) ($sol['rol'] ?? 'asistente'));
+                            $solRolTexto = $solRol === 'hiperadmin' ? 'Hiperadministrador' : ($solRol === 'director' ? 'Director' : 'Asistente');
+                            $solRolBadge = $solRol === 'asistente' ? 'bg-secondary-subtle text-secondary-emphasis' : 'bg-primary-subtle text-primary';
+                            $waE164 = !empty($sol['telefono']) ? format_phone_e164((string) $sol['telefono']) : '';
+                            $waDigits = ltrim($waE164, '+');
+                            $waTexto = $waDigits !== ''
+                                ? rawurlencode("Hola {$sol['nombres']}, tu código de autorización para restablecer tu contraseña en el Sistema Escolar es: {$sol['codigo']} (válido por 15 minutos).")
+                                : '';
+                            ?>
                             <tr>
                                 <td class="ps-4">
-                                    <div class="fw-bold text-dark"><?= htmlspecialchars($sol['nombres']) ?></div>
+                                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                                        <span class="fw-bold text-dark"><?= htmlspecialchars($sol['nombres']) ?></span>
+                                        <span class="badge <?= $solRolBadge ?>" style="font-size: 0.7rem;"><?= htmlspecialchars($solRolTexto) ?></span>
+                                    </div>
                                     <div class="text-muted small font-monospace"><?= htmlspecialchars($sol['correo']) ?></div>
                                     <?php if (!empty($sol['telefono'])): ?>
                                         <div class="text-primary small font-monospace"><i class="bi bi-phone me-1"></i><?= htmlspecialchars($sol['telefono']) ?></div>
                                     <?php endif; ?>
                                 </td>
                                 <td>
-                                    <div class="d-inline-flex align-items-center gap-2">
+                                    <div class="d-inline-flex align-items-center gap-2 flex-wrap">
                                         <span class="badge bg-dark font-monospace fs-6 px-3 py-2 shadow-sm" style="letter-spacing: 2px;">
                                             <?= htmlspecialchars($sol['codigo']) ?>
                                         </span>
                                         <button type="button" class="btn btn-sm btn-outline-secondary copy-btn" style="border-radius: 7px;" onclick="copiarCodigo('<?= htmlspecialchars($sol['codigo']) ?>', this)">
                                             <i class="bi bi-clipboard"></i> Copiar
                                         </button>
+                                        <?php if ($waDigits !== ''): ?>
+                                            <a href="https://wa.me/<?= htmlspecialchars($waDigits) ?>?text=<?= htmlspecialchars($waTexto) ?>" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success" style="border-radius: 7px;" title="Enviar código por WhatsApp">
+                                                <i class="bi bi-whatsapp"></i> WhatsApp
+                                            </a>
+                                        <?php endif; ?>
                                     </div>
                                 </td>
                                 <td class="small text-muted">
@@ -562,7 +580,7 @@ try {
             </div>
             <div class="p-3 bg-light bg-opacity-50 border-top text-muted small d-flex align-items-center gap-2">
                 <i class="bi bi-info-circle text-primary"></i>
-                <span><strong>¿Cómo funciona la autorización?</strong> El asistente solicita el reseteo desde el login sin ver el código en pantalla. Solo tú puedes ver aquí el código de 6 dígitos (válido por 15 min, máximo 5 intentos) o hacer clic en <em>Resetear Clave</em> directamente.</span>
+                <span><strong>¿Cómo funciona la autorización?</strong> El usuario solicita el reseteo desde el login sin ver el código en pantalla. Solo Dirección puede ver aquí el código de 6 dígitos (válido por 15 min, máximo 5 intentos), enviarlo por WhatsApp o hacer clic en <em>Resetear Clave</em> directamente.</span>
             </div>
         </div>
     </section>

@@ -72,7 +72,7 @@ if (isset($_GET['reiniciar'])) {
     save_stateless_session();
 }
 
-// Soporte para enlace seguro enviado por correo o verificado con Google (?token=...)
+// Soporte para enlace o token seguro verificado (?token=...)
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && !empty($_GET['token'])) {
     $rawToken = trim((string) $_GET['token']);
     if (preg_match('/^[a-f0-9]{64}$/', $rawToken)) {
@@ -81,7 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && !empty($_GET['token'])) {
              FROM solicitud_reseteo_password s
              JOIN usuario u ON u.id = s.usuario_id
              WHERE s.token = :token
-               AND COALESCE(s.canal, 'direccion') IN ('correo', 'google')
+               AND COALESCE(s.canal, 'direccion') IN ('correo', 'google', 'telefono')
                AND s.estado = 'pendiente'
                AND s.expira_en > CURRENT_TIMESTAMP
              LIMIT 1"
@@ -188,7 +188,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $lookup = $_SESSION['recovery_lookup'] ?? null;
         $uid = is_array($lookup) && (int) ($lookup['expires'] ?? 0) > time() ? (int) ($lookup['uid'] ?? 0) : 0;
         $usuario = $uid > 0 ? $cargarUsuarioActivoPorId($pdo, $uid) : null;
-        $metodo = (string) ($_POST['metodo'] ?? 'correo');
+        $metodo = (string) ($_POST['metodo'] ?? 'telefono');
 
         if (!$usuario || !is_routable_email((string) $usuario['correo'])) {
             unset($_SESSION['recovery_lookup']);
@@ -198,24 +198,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $usuarioEncontrado = $usuario;
             $step = 2;
-            $rolUsuario = strtolower((string) ($usuario['rol'] ?? 'asistente'));
-            $esDirectivo = in_array($rolUsuario, ['director', 'hiperadmin', 'administrador'], true);
-
-            if (!in_array($metodo, ['correo', 'telefono', 'direccion', 'google'], true)) {
-                $metodo = 'correo';
-            }
-            if ($metodo === 'google') {
-                header("Location: {$publicPath}google_oauth.php?modo=recuperar");
-                exit;
-            }
-            if ($esDirectivo && $metodo === 'direccion') {
-                $metodo = 'correo';
-            }
-
-            // Si eligió autorización de Dirección y buscó por correo teniendo teléfono, verificar últimos 3 dígitos para mayor seguridad
-            $via = (string) ($lookup['via'] ?? 'correo');
             $telRegistrado = normalize_phone_number((string) ($usuario['telefono'] ?? ''));
-            if ($metodo === 'direccion' && $via === 'correo' && $telRegistrado !== '') {
+
+            if (!in_array($metodo, ['telefono', 'direccion'], true)) {
+                $metodo = $telRegistrado !== '' ? 'telefono' : 'direccion';
+            }
+
+            $via = (string) ($lookup['via'] ?? 'correo');
+            $attemptsData = $_SESSION['recovery_phone_attempts'] ?? ['uid' => 0, 'count' => 0, 'blocked_until' => 0];
+            $attemptsSameUser = (int) ($attemptsData['uid'] ?? 0) === (int) $usuario['id'];
+
+            if ($metodo === 'telefono') {
+                if ($telRegistrado === '') {
+                    $error = 'Esta cuenta no tiene un número de teléfono vinculado. Usa la opción de permiso del Director.';
+                } elseif (!$smsServiceReady) {
+                    if ($attemptsSameUser && (int) ($attemptsData['blocked_until'] ?? 0) > time()) {
+                        $error = 'Has superado el límite de intentos de validación telefónica. Espera 15 minutos o solicita permiso del Director.';
+                    } else {
+                        $confirmarTel = normalize_phone_number((string) ($_POST['confirmar_telefono'] ?? ''));
+                        $confirmarCorreo = strtolower(trim((string) ($_POST['confirmar_correo'] ?? '')));
+                        $correoReal = strtolower(trim((string) $usuario['correo']));
+
+                        if ($confirmarTel === '' || $confirmarCorreo === '') {
+                            $error = 'Ingresa tu número de celular completo (9 dígitos) y tu correo completo para validar tu identidad.';
+                        } elseif (!hash_equals($telRegistrado, $confirmarTel) || !hash_equals($correoReal, $confirmarCorreo)) {
+                            $prevCount = ($attemptsSameUser && (int) ($attemptsData['blocked_until'] ?? 0) === 0)
+                                ? (int) ($attemptsData['count'] ?? 0)
+                                : 0;
+                            $newCount = $prevCount + 1;
+                            $blockedUntil = $newCount >= 5 ? (time() + 900) : 0;
+                            $_SESSION['recovery_phone_attempts'] = [
+                                'uid' => (int) $usuario['id'],
+                                'count' => $newCount,
+                                'blocked_until' => $blockedUntil,
+                            ];
+                            save_stateless_session();
+                            $rest = max(0, 5 - $newCount);
+                            $error = $blockedUntil > 0
+                                ? 'Has superado los 5 intentos permitidos. Espera 15 minutos o solicita permiso del Director.'
+                                : "El número de teléfono o el correo completo no coinciden con la cuenta. Te quedan {$rest} intento(s).";
+                        }
+                    }
+                }
+            } elseif ($metodo === 'direccion' && $via === 'correo' && $telRegistrado !== '') {
+                // Si eligió permiso del Director y buscó por correo teniendo teléfono, verificar últimos 3 dígitos
                 $ultimos3 = trim((string) ($_POST['ultimos_digitos'] ?? ''));
                 if ($ultimos3 !== substr($telRegistrado, -3)) {
                     $error = 'Los últimos 3 dígitos del número de teléfono vinculado no coinciden.';
@@ -240,72 +266,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $ip = null;
                     }
 
-                    if ($metodo === 'correo') {
-                        if (!$emailServiceReady) {
-                            $error = 'El envío automático por correo aún no está configurado en el servidor (RESEND_API_KEY o BREVO_API_KEY).' . ($esDirectivo ? '' : ' Puedes usar la verificación con Dirección.');
-                        } else {
-                            $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'rechazada' WHERE usuario_id = :uid AND estado = 'pendiente'")
-                                ->execute(['uid' => $usuario['id']]);
+                    if ($metodo === 'telefono') {
+                        $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'rechazada' WHERE usuario_id = :uid AND estado = 'pendiente'")
+                            ->execute(['uid' => $usuario['id']]);
 
-                            $codigo = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
-                            $token = bin2hex(random_bytes(32));
+                        $codigo = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
+                        $token = bin2hex(random_bytes(32));
 
-                            $insertStmt = $pdo->prepare(
-                                "INSERT INTO solicitud_reseteo_password (usuario_id, codigo, token, canal, intentos_fallidos, expira_en, ip_solicitud)
-                                 VALUES (:usuario_id, :codigo, :token, 'correo', 0, CURRENT_TIMESTAMP + INTERVAL '{$minutosExpiracion} minutes', :ip_solicitud)
-                                 RETURNING id"
-                            );
-                            $insertStmt->execute([
-                                'usuario_id'   => $usuario['id'],
-                                'codigo'       => $codigo,
-                                'token'        => $token,
-                                'ip_solicitud' => $ip,
-                            ]);
-                            $reqId = (int) $insertStmt->fetchColumn();
+                        $insertStmt = $pdo->prepare(
+                            "INSERT INTO solicitud_reseteo_password (usuario_id, codigo, token, canal, intentos_fallidos, expira_en, ip_solicitud)
+                             VALUES (:usuario_id, :codigo, :token, 'telefono', 0, CURRENT_TIMESTAMP + INTERVAL '{$minutosExpiracion} minutes', :ip_solicitud)
+                             RETURNING id"
+                        );
+                        $insertStmt->execute([
+                            'usuario_id'   => $usuario['id'],
+                            'codigo'       => $codigo,
+                            'token'        => $token,
+                            'ip_solicitud' => $ip,
+                        ]);
+                        $reqId = (int) $insertStmt->fetchColumn();
 
-                            $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-                                || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')
-                                || (isset($_SERVER['HTTP_HOST']) && strpos($_SERVER['HTTP_HOST'], 'vercel.app') !== false);
-                            $scheme = $isHttps ? 'https' : 'http';
-                            $host = $_SERVER['HTTP_HOST'] ?? '127.0.0.1';
-                            $resetUrl = "{$scheme}://{$host}/recuperar_password.php?token={$token}";
-
-                            $sendResult = send_recovery_email($usuario['correo'], $usuario['nombres'], $codigo, $resetUrl, $minutosExpiracion);
-                            if (!$sendResult['ok']) {
-                                $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'rechazada' WHERE id = :id")->execute(['id' => $reqId]);
-                                error_log('Error al enviar correo de recuperación: ' . ($sendResult['error'] ?? 'desconocido'));
-                                $error = 'No se pudo enviar el correo de verificación en este momento. Inténtalo nuevamente más tarde.';
-                            } else {
-                                registrar_auditoria('solicitud_reseteo_correo', "Envió código de recuperación al correo {$usuario['correo']} (vía búsqueda: {$via}).", (int) $usuario['id']);
-                                $step = 3;
-                                $correoConfirm = $usuario['correo'];
-                                $canalConfirm = 'correo';
-                                $mensaje = 'Enviamos un código de 6 dígitos y un enlace directo a ' . mask_email_address($usuario['correo']) . ". Expira en {$minutosExpiracion} minutos.";
-                            }
-                        }
-                    } elseif ($metodo === 'telefono') {
-                        if (!$smsServiceReady || $telRegistrado === '') {
-                            $error = 'El envío automático por SMS/WhatsApp no está disponible o no tienes un teléfono vinculado.';
-                        } else {
-                            $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'rechazada' WHERE usuario_id = :uid AND estado = 'pendiente'")
-                                ->execute(['uid' => $usuario['id']]);
-
-                            $codigo = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
-                            $token = bin2hex(random_bytes(32));
-
-                            $insertStmt = $pdo->prepare(
-                                "INSERT INTO solicitud_reseteo_password (usuario_id, codigo, token, canal, intentos_fallidos, expira_en, ip_solicitud)
-                                 VALUES (:usuario_id, :codigo, :token, 'telefono', 0, CURRENT_TIMESTAMP + INTERVAL '{$minutosExpiracion} minutes', :ip_solicitud)
-                                 RETURNING id"
-                            );
-                            $insertStmt->execute([
-                                'usuario_id'   => $usuario['id'],
-                                'codigo'       => $codigo,
-                                'token'        => $token,
-                                'ip_solicitud' => $ip,
-                            ]);
-                            $reqId = (int) $insertStmt->fetchColumn();
-
+                        if ($smsServiceReady) {
                             $sendResult = send_phone_verification_code($telRegistrado, (string) $usuario['nombres'], $codigo, 'recuperación de contraseña');
                             if (!$sendResult['ok']) {
                                 $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'rechazada' WHERE id = :id")->execute(['id' => $reqId]);
@@ -318,6 +299,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $canalConfirm = 'telefono';
                                 $mensaje = 'Enviamos un código de 6 dígitos a tu celular ' . mask_phone_number($telRegistrado) . ". Expira en {$minutosExpiracion} minutos.";
                             }
+                        } else {
+                            unset($_SESSION['recovery_phone_attempts']);
+                            save_stateless_session();
+                            registrar_auditoria('solicitud_reseteo_telefono_directo', "Validó celular {$telRegistrado} y correo para restablecer contraseña (vía búsqueda: {$via}).", (int) $usuario['id']);
+                            $step = 3;
+                            $tokenConfirm = $token;
+                            $correoConfirm = $usuario['correo'];
+                            $canalConfirm = 'telefono';
+                            $mensaje = 'Identidad confirmada con tu número de teléfono y correo. Define tu nueva contraseña segura.';
                         }
                     } else {
                         $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'rechazada' WHERE usuario_id = :uid AND estado = 'pendiente'")
@@ -342,7 +332,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $step = 3;
                         $correoConfirm = $usuario['correo'];
                         $canalConfirm = 'direccion';
-                        $mensaje = "Solicitud registrada. Pide a la Dirección el código de autorización de 6 dígitos desde su panel de Permisos (válido por {$minutosExpiracion} minutos).";
+                        $mensaje = "Solicitud registrada. Pide al Director el código de autorización de 6 dígitos desde su panel de Permisos (válido por {$minutosExpiracion} minutos).";
                     }
                 }
             }
@@ -359,7 +349,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $correoConfirm = $correo;
         $tokenConfirm = $token;
         $esModoToken = $token !== '' && preg_match('/^[a-f0-9]{64}$/', $token);
-        $canalConfirm = $esModoToken ? ($canal === 'google' ? 'google' : 'correo') : (in_array($canal, ['direccion', 'telefono'], true) ? $canal : 'correo');
+        $canalConfirm = $esModoToken
+            ? (in_array($canal, ['google', 'telefono'], true) ? $canal : 'correo')
+            : (in_array($canal, ['direccion', 'telefono'], true) ? $canal : 'correo');
 
         if ($correo === '' || (!$esModoToken && $codigo === '') || $password === '') {
             $error = 'Por favor completa todos los campos requeridos.';
@@ -403,7 +395,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $error = 'Se superó el límite de intentos permitidos. Solicita un nuevo código.';
                 } else {
                     $verificacionValida = $esModoToken
-                        ? (in_array($solicitud['canal'] ?? '', ['correo', 'google'], true) && hash_equals((string) $solicitud['token'], $token))
+                        ? (in_array($solicitud['canal'] ?? '', ['correo', 'google', 'telefono'], true) && hash_equals((string) $solicitud['token'], $token))
                         : hash_equals((string) $solicitud['codigo'], $codigo);
 
                     if (!$verificacionValida) {
@@ -549,17 +541,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         Buscar Cuenta <i class="bi bi-arrow-right ms-1"></i>
                     </button>
 
-                    <?php if ($googleServiceReady): ?>
-                        <div class="d-flex align-items-center my-3 text-muted small">
-                            <hr class="flex-grow-1 m-0">
-                            <span class="px-2">o verifica directamente</span>
-                            <hr class="flex-grow-1 m-0">
-                        </div>
-                        <a href="<?= htmlspecialchars($publicPath) ?>google_oauth.php?modo=recuperar" class="btn btn-outline-dark w-100 fw-semibold d-inline-flex align-items-center justify-content-center gap-2" style="border-radius: 10px; padding: 0.65rem 1rem;">
-                            <i class="bi bi-google text-danger"></i> Verificar con mi cuenta de Google
-                        </a>
-                    <?php endif; ?>
-
                     <div class="text-center mt-3">
                         <a href="<?= htmlspecialchars($publicPath) ?>login.php" class="back-link">
                             <i class="bi bi-arrow-left"></i> Volver a Iniciar Sesión
@@ -615,69 +596,62 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                     <input type="hidden" name="action" value="enviar_codigo">
 
+                    <?php
+                    $tieneTelefono = $telVinculado !== '';
+                    $metodoPrevio = (string) ($_POST['metodo'] ?? ($tieneTelefono ? 'telefono' : 'direccion'));
+                    if (!$tieneTelefono && $metodoPrevio === 'telefono') {
+                        $metodoPrevio = 'direccion';
+                    }
+                    ?>
                     <div class="d-flex flex-column gap-2 mb-3">
-                        <label class="method-option <?= $googleServiceReady ? '' : 'disabled' ?>">
-                            <input class="form-check-input mt-1" type="radio" name="metodo" value="google" <?= $googleServiceReady ? 'checked' : 'disabled' ?>>
-                            <div>
+                        <label class="method-option <?= $tieneTelefono ? '' : 'disabled' ?>">
+                            <input class="form-check-input mt-1" type="radio" name="metodo" value="telefono" <?= $metodoPrevio === 'telefono' ? 'checked' : '' ?> <?= $tieneTelefono ? '' : 'disabled' ?>>
+                            <div class="w-100">
                                 <div class="fw-semibold text-dark small">
-                                    <i class="bi bi-google text-danger me-1"></i> Verificar identidad con Google (Alta seguridad)
+                                    <i class="bi bi-phone-fill text-success me-1"></i> Recuperar por número de teléfono
                                 </div>
-                                <div class="text-muted" style="font-size: 0.78rem;">
-                                    Confirma tu identidad iniciando sesión en Google con <?= !empty($usuarioEncontrado['google_email']) ? htmlspecialchars(mask_email_address((string) $usuarioEncontrado['google_email'])) : htmlspecialchars($maskedEmail) ?>.
-                                </div>
-                                <?php if (!$googleServiceReady): ?>
-                                    <div class="text-muted mt-1" style="font-size: 0.75rem;">Disponible al configurar <code>GOOGLE_CLIENT_ID</code> y <code>GOOGLE_CLIENT_SECRET</code>.</div>
-                                <?php endif; ?>
-                            </div>
-                        </label>
-
-                        <label class="method-option <?= $emailServiceReady ? '' : 'disabled' ?>">
-                            <input class="form-check-input mt-1" type="radio" name="metodo" value="correo" <?= (!$googleServiceReady && $emailServiceReady) ? 'checked' : ($emailServiceReady ? '' : 'disabled') ?>>
-                            <div>
-                                <div class="fw-semibold text-dark small">
-                                    <i class="bi bi-envelope-check-fill text-primary me-1"></i> Enviar código por correo electrónico
-                                </div>
-                                <div class="text-muted font-monospace" style="font-size: 0.8rem;"><?= htmlspecialchars($maskedEmail) ?></div>
-                                <?php if (!$emailServiceReady): ?>
-                                    <div class="text-danger mt-1" style="font-size: 0.75rem;">Proveedor de correo no configurado en este servidor (RESEND_API_KEY / BREVO_API_KEY).</div>
-                                <?php endif; ?>
-                            </div>
-                        </label>
-
-                        <?php if ($telVinculado !== ''): ?>
-                            <label class="method-option <?= $smsServiceReady ? '' : 'disabled' ?>">
-                                <input class="form-check-input mt-1" type="radio" name="metodo" value="telefono" <?= (!$googleServiceReady && !$emailServiceReady && $smsServiceReady) ? 'checked' : ($smsServiceReady ? '' : 'disabled') ?>>
-                                <div>
-                                    <div class="fw-semibold text-dark small">
-                                        <i class="bi bi-chat-dots-fill text-success me-1"></i> Enviar código por SMS / WhatsApp al celular
-                                    </div>
+                                <?php if ($tieneTelefono): ?>
                                     <div class="text-muted font-monospace" style="font-size: 0.8rem;"><?= htmlspecialchars($maskedPhone) ?></div>
-                                    <?php if (!$smsServiceReady): ?>
-                                        <div class="text-muted mt-1" style="font-size: 0.75rem;">Envío automático SMS/WhatsApp disponible al configurar Twilio o WhatsApp Cloud API.</div>
-                                    <?php endif; ?>
-                                </div>
-                            </label>
-                        <?php endif; ?>
-
-                        <?php if (!$esDirectivo): ?>
-                            <label class="method-option">
-                                <input class="form-check-input mt-1" type="radio" name="metodo" value="direccion" <?= (!$googleServiceReady && !$emailServiceReady && !$smsServiceReady) ? 'checked' : '' ?>>
-                                <div class="w-100">
-                                    <div class="fw-semibold text-dark small">
-                                        <i class="bi bi-shield-check text-warning me-1"></i> Solicitar código de autorización a Dirección
-                                    </div>
-                                    <div class="text-muted" style="font-size: 0.78rem;">
-                                        Dirección verá la solicitud en Permisos junto con tu teléfono<?= $maskedPhone !== '' ? ' (' . htmlspecialchars($maskedPhone) . ')' : '' ?>.
-                                    </div>
-                                    <?php if ($viaBusqueda === 'correo' && $telVinculado !== ''): ?>
-                                        <div class="mt-2">
-                                            <label class="form-label small mb-1 text-dark" for="ultimos_digitos">Confirma los últimos 3 dígitos de tu celular (<?= htmlspecialchars($maskedPhone) ?>):</label>
-                                            <input type="text" class="form-control form-control-sm font-monospace" id="ultimos_digitos" name="ultimos_digitos" maxlength="3" pattern="[0-9]{3}" inputmode="numeric" placeholder="Ej: 321">
+                                    <?php if ($smsServiceReady): ?>
+                                        <div class="text-muted mt-1" style="font-size: 0.76rem;">Te enviaremos un código de 6 dígitos por SMS/WhatsApp a tu celular vinculado.</div>
+                                    <?php else: ?>
+                                        <div class="mt-2 pt-2 border-top recovery-subfields" data-method="telefono" <?= $metodoPrevio === 'telefono' ? '' : 'style="display:none;"' ?>>
+                                            <div class="text-muted mb-2" style="font-size: 0.76rem;">
+                                                Confirma tu número de celular y correo completos registrados en esta cuenta para validar tu identidad:
+                                            </div>
+                                            <div class="mb-2">
+                                                <label class="form-label small mb-1 text-dark" for="confirmar_telefono">Celular completo (<?= htmlspecialchars($maskedPhone) ?>)</label>
+                                                <input type="text" class="form-control form-control-sm font-monospace" id="confirmar_telefono" name="confirmar_telefono" maxlength="9" inputmode="numeric" value="<?= htmlspecialchars((string) ($_POST['confirmar_telefono'] ?? '')) ?>" placeholder="9 dígitos, ej: 987654321">
+                                            </div>
+                                            <div>
+                                                <label class="form-label small mb-1 text-dark" for="confirmar_correo">Correo completo (<?= htmlspecialchars($maskedEmail) ?>)</label>
+                                                <input type="email" class="form-control form-control-sm" id="confirmar_correo" name="confirmar_correo" value="<?= htmlspecialchars((string) ($_POST['confirmar_correo'] ?? '')) ?>" placeholder="ejemplo@colegio.edu.pe">
+                                            </div>
                                         </div>
                                     <?php endif; ?>
+                                <?php else: ?>
+                                    <div class="text-muted mt-1" style="font-size: 0.76rem;">Esta cuenta aún no tiene un número de celular vinculado.</div>
+                                <?php endif; ?>
+                            </div>
+                        </label>
+
+                        <label class="method-option">
+                            <input class="form-check-input mt-1" type="radio" name="metodo" value="direccion" <?= $metodoPrevio === 'direccion' ? 'checked' : '' ?>>
+                            <div class="w-100">
+                                <div class="fw-semibold text-dark small">
+                                    <i class="bi bi-shield-check text-warning me-1"></i> Recuperar por permiso del Director
                                 </div>
-                            </label>
-                        <?php endif; ?>
+                                <div class="text-muted" style="font-size: 0.78rem;">
+                                    El Director verá tu solicitud en el panel de Permisos<?= $maskedPhone !== '' ? ' junto con tu celular (' . htmlspecialchars($maskedPhone) . ')' : '' ?> y te entregará el código de 6 dígitos.
+                                </div>
+                                <?php if ($viaBusqueda === 'correo' && $tieneTelefono): ?>
+                                    <div class="mt-2 pt-2 border-top recovery-subfields" data-method="direccion" <?= $metodoPrevio === 'direccion' ? '' : 'style="display:none;"' ?>>
+                                        <label class="form-label small mb-1 text-dark" for="ultimos_digitos">Confirma los últimos 3 dígitos de tu celular (<?= htmlspecialchars($maskedPhone) ?>):</label>
+                                        <input type="text" class="form-control form-control-sm font-monospace" id="ultimos_digitos" name="ultimos_digitos" maxlength="3" pattern="[0-9]{3}" inputmode="numeric" value="<?= htmlspecialchars((string) ($_POST['ultimos_digitos'] ?? '')) ?>" placeholder="Ej: 803">
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                        </label>
                     </div>
 
                     <button type="submit" class="btn btn-primary btn-submit w-100">
@@ -691,7 +665,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <i class="bi bi-info-circle-fill text-primary me-1"></i>
                     Cuenta: <strong><?= htmlspecialchars(mask_email_address($correoConfirm)) ?></strong>.
                     <?php if ($tokenConfirm !== ''): ?>
-                        <?= $canalConfirm === 'google' ? 'Identidad verificada con Google. Define tu nueva contraseña segura.' : 'Enlace de correo verificado. Define tu nueva contraseña.' ?>
+                        <?php if ($canalConfirm === 'telefono'): ?>
+                            Identidad confirmada con tu número de teléfono. Define tu nueva contraseña segura.
+                        <?php elseif ($canalConfirm === 'google'): ?>
+                            Identidad verificada con Google. Define tu nueva contraseña segura.
+                        <?php else: ?>
+                            Enlace de correo verificado. Define tu nueva contraseña.
+                        <?php endif; ?>
                     <?php elseif ($canalConfirm === 'correo'): ?>
                         Ingresa el código de 6 dígitos enviado a tu correo electrónico real.
                     <?php elseif ($canalConfirm === 'telefono'): ?>

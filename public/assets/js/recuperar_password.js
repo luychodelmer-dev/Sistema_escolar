@@ -15,4 +15,18 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     setupToggle('password', 'togglePassword');
     setupToggle('password_confirm', 'togglePasswordConfirm');
+
+    const methodRadios = document.querySelectorAll('input[name="metodo"]');
+    const subfieldBlocks = document.querySelectorAll('.recovery-subfields');
+    if (methodRadios.length > 0 && subfieldBlocks.length > 0) {
+        const syncSubfields = () => {
+            const checked = document.querySelector('input[name="metodo"]:checked');
+            const activeMethod = checked ? checked.value : '';
+            subfieldBlocks.forEach((block) => {
+                block.style.display = block.dataset.method === activeMethod ? 'block' : 'none';
+            });
+        };
+        methodRadios.forEach((radio) => radio.addEventListener('change', syncSubfields));
+        syncSubfields();
+    }
 });
