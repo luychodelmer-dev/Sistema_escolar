@@ -237,7 +237,7 @@ function mail_http_post_json(string $url, array $headers, array $payload): array
         $response = curl_exec($ch);
         $status   = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr  = curl_error($ch);
-        curl_close($ch);
+        unset($ch);
 
         if ($response === false) {
             return ['ok' => false, 'status' => $status, 'error' => $curlErr ?: 'Error de red al enviar correo.'];
@@ -245,29 +245,61 @@ function mail_http_post_json(string $url, array $headers, array $payload): array
         return ['ok' => $status >= 200 && $status < 300, 'status' => $status, 'body' => (string) $response];
     }
 
+    $streamRes = http_stream_request('POST', $url, $headers, $jsonBody, 10);
+    if (!$streamRes['ok'] && $streamRes['error'] !== '') {
+        return ['ok' => false, 'status' => $streamRes['status'], 'error' => 'No se pudo conectar con el proveedor de correo.'];
+    }
+    return ['ok' => $streamRes['ok'], 'status' => $streamRes['status'], 'body' => $streamRes['body']];
+}
+
+/**
+ * Ejecuta una petición HTTP/HTTPS mediante streams PHP sin depender de $http_response_header.
+ *
+ * @param string[] $headers
+ * @return array{ok: bool, status: int, body: string, error: string}
+ */
+function http_stream_request(string $method, string $url, array $headers = [], string $body = '', int $timeout = 10): array
+{
     if (!in_array('https', stream_get_wrappers(), true)) {
-        return ['ok' => false, 'status' => 0, 'error' => 'El entorno PHP no tiene habilitado cURL ni OpenSSL/HTTPS.'];
+        return ['ok' => false, 'status' => 0, 'body' => '', 'error' => 'El entorno PHP no tiene habilitado cURL ni OpenSSL/HTTPS.'];
     }
 
-    $ctx = stream_context_create([
-        'http' => [
-            'method'        => 'POST',
-            'header'        => implode("\r\n", $headers) . "\r\n",
-            'content'       => $jsonBody,
-            'ignore_errors' => true,
-            'timeout'       => 10,
-        ],
-    ]);
-    $response = @file_get_contents($url, false, $ctx);
+    $httpOpts = [
+        'method'        => strtoupper($method),
+        'header'        => implode("\r\n", $headers) . ($headers ? "\r\n" : ''),
+        'ignore_errors' => true,
+        'timeout'       => $timeout,
+    ];
+    if ($body !== '') {
+        $httpOpts['content'] = $body;
+    }
+
+    $ctx = stream_context_create(['http' => $httpOpts]);
+    $stream = @fopen($url, 'rb', false, $ctx);
+    if ($stream === false) {
+        return ['ok' => false, 'status' => 0, 'body' => '', 'error' => 'No se pudo conectar con el servicio externo.'];
+    }
+
+    $meta = stream_get_meta_data($stream);
+    $response = stream_get_contents($stream);
+    fclose($stream);
+
     $status = 0;
-    if (isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $m)) {
-        $status = (int) $m[1];
+    $wrapperData = $meta['wrapper_data'] ?? [];
+    if (is_array($wrapperData)) {
+        foreach (array_reverse($wrapperData) as $headerLine) {
+            if (is_string($headerLine) && stripos($headerLine, 'HTTP/') === 0 && preg_match('/\s(\d{3})\b/', $headerLine, $m)) {
+                $status = (int) $m[1];
+                break;
+            }
+        }
     }
 
     if ($response === false) {
-        return ['ok' => false, 'status' => $status, 'error' => 'No se pudo conectar con el proveedor de correo.'];
+        return ['ok' => false, 'status' => $status, 'body' => '', 'error' => 'No se pudo leer la respuesta del servicio externo.'];
     }
-    return ['ok' => $status >= 200 && $status < 300, 'status' => $status, 'body' => (string) $response];
+
+    return ['ok' => $status >= 200 && $status < 300, 'status' => $status, 'body' => (string) $response, 'error' => ''];
 }
 
 /**

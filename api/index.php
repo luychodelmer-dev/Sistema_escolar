@@ -4,6 +4,11 @@
  * Redirige dinámicamente las solicitudes hacia las vistas en public/
  */
 
+$appDebug = getenv('APP_DEBUG') === '1';
+ini_set('display_errors', $appDebug ? '1' : '0');
+ini_set('log_errors', '1');
+error_reporting($appDebug ? E_ALL : (E_ALL & ~E_DEPRECATED));
+
 $rawUri = $_SERVER['REQUEST_URI'] ?? '/';
 $uriPath = parse_url($rawUri, PHP_URL_PATH) ?: '/';
 

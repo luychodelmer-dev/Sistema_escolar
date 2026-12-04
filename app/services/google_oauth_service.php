@@ -117,29 +117,12 @@ function google_http_request(string $url, string $method = 'GET', array $headers
         return ['ok' => $status >= 200 && $status < 300, 'status' => $status, 'error' => '', 'data' => is_array($decoded) ? $decoded : null];
     }
 
-    if (!in_array('https', stream_get_wrappers(), true)) {
-        return ['ok' => false, 'status' => 0, 'error' => 'El servidor PHP no tiene cURL ni OpenSSL/HTTPS habilitado.', 'data' => null];
+    $streamRes = http_stream_request($method, $url, $headers, $body, 12);
+    if (!$streamRes['ok'] && $streamRes['error'] !== '') {
+        return ['ok' => false, 'status' => $streamRes['status'], 'error' => 'No se pudo conectar con Google.', 'data' => null];
     }
-
-    $ctx = stream_context_create([
-        'http' => [
-            'method'        => strtoupper($method),
-            'header'        => implode("\r\n", $headers) . "\r\n",
-            'content'       => $body,
-            'ignore_errors' => true,
-            'timeout'       => 12,
-        ],
-    ]);
-    $response = @file_get_contents($url, false, $ctx);
-    $status = 0;
-    if (isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $m)) {
-        $status = (int) $m[1];
-    }
-    if ($response === false) {
-        return ['ok' => false, 'status' => $status, 'error' => 'No se pudo conectar con Google.', 'data' => null];
-    }
-    $decoded = json_decode((string) $response, true);
-    return ['ok' => $status >= 200 && $status < 300, 'status' => $status, 'error' => '', 'data' => is_array($decoded) ? $decoded : null];
+    $decoded = json_decode($streamRes['body'], true);
+    return ['ok' => $streamRes['ok'], 'status' => $streamRes['status'], 'error' => '', 'data' => is_array($decoded) ? $decoded : null];
 }
 
 /**
