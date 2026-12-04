@@ -104,7 +104,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && !empty($_GET['token'])) {
     $lookup = $_SESSION['recovery_lookup'];
     if (is_array($lookup) && (int) ($lookup['expires'] ?? 0) > time()) {
         $found = $cargarUsuarioActivoPorId($pdo, (int) ($lookup['uid'] ?? 0));
-        if ($found && is_routable_email((string) $found['correo'])) {
+        if ($found) {
             $usuarioEncontrado = $found;
             $step = 2;
         }
@@ -119,12 +119,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Sesión de formulario inválida o expirada. Recarga la página e inténtalo de nuevo.';
     } elseif ($action === 'buscar_cuenta') {
         $identificador = trim((string) ($_POST['identificador'] ?? ''));
+        $tipoBusqueda = (string) ($_POST['tipo_busqueda'] ?? 'auto');
         $busquedaPrevia = $identificador;
 
         if ($identificador === '') {
-            $error = 'Ingresa tu correo electrónico institucional o tu número de celular vinculado.';
+            $error = 'Ingresa tu número de celular vinculado o tu correo electrónico.';
         } else {
-            $esCorreo = strpos($identificador, '@') !== false;
+            $esCorreo = strpos($identificador, '@') !== false || ($tipoBusqueda === 'correo' && !ctype_digit(preg_replace('/\D+/', '', $identificador)));
             $usuario = null;
 
             if ($esCorreo) {
@@ -138,7 +139,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 $telNorm = normalize_phone_number($identificador);
                 if (!is_valid_phone_number($telNorm)) {
-                    $error = 'Ingresa un correo electrónico válido o un número de celular de 9 dígitos.';
+                    $error = 'Ingresa un número de celular válido de 9 dígitos o un correo electrónico.';
                 } else {
                     $stmt = $pdo->prepare(
                         "SELECT id, nombres, correo, telefono, rol, estado,
@@ -148,6 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                          FROM usuario
                          WHERE telefono = :tel
                             OR REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '', 'g') = :tel
+                            OR RIGHT(REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '', 'g'), 9) = :tel
                          LIMIT 1"
                     );
                     $stmt->execute(['tel' => $telNorm]);
@@ -164,14 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 );
 
                 if (!$usuario || !$estadoActivo) {
-                    $error = 'No encontramos una cuenta activa con ese correo o número de teléfono.';
-                } elseif (!is_routable_email((string) $usuario['correo'])) {
-                    registrar_auditoria(
-                        'solicitud_reseteo_bloqueada',
-                        "Recuperación bloqueada para {$usuario['correo']} por no contar con un correo electrónico real y activo.",
-                        (int) $usuario['id']
-                    );
-                    $error = 'Esta cuenta no tiene un correo institucional real válido vinculado. Solicita a Dirección que actualice tu correo real en el módulo de Permisos.';
+                    $error = 'No encontramos una cuenta activa con ese número de teléfono o correo.';
                 } else {
                     $_SESSION['recovery_lookup'] = [
                         'uid' => (int) $usuario['id'],
@@ -190,11 +185,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $usuario = $uid > 0 ? $cargarUsuarioActivoPorId($pdo, $uid) : null;
         $metodo = (string) ($_POST['metodo'] ?? 'telefono');
 
-        if (!$usuario || !is_routable_email((string) $usuario['correo'])) {
+        if (!$usuario) {
             unset($_SESSION['recovery_lookup']);
             save_stateless_session();
             $step = 1;
-            $error = 'La búsqueda de cuenta expiró o el correo no es válido. Vuelve a buscar tu cuenta.';
+            $error = 'La búsqueda de cuenta expiró. Vuelve a buscar tu cuenta por teléfono o correo.';
         } else {
             $usuarioEncontrado = $usuario;
             $step = 2;
@@ -210,18 +205,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($metodo === 'telefono') {
                 if ($telRegistrado === '') {
-                    $error = 'Esta cuenta no tiene un número de teléfono vinculado. Usa la opción de permiso del Director.';
+                    $error = 'Esta cuenta no tiene un número de teléfono vinculado. Elige recuperar por permiso del Director.';
                 } elseif (!$smsServiceReady) {
                     if ($attemptsSameUser && (int) ($attemptsData['blocked_until'] ?? 0) > time()) {
-                        $error = 'Has superado el límite de intentos de validación telefónica. Espera 15 minutos o solicita permiso del Director.';
+                        $error = 'Has superado el límite de intentos de validación telefónica. Espera 15 minutos o elige permiso del Director.';
                     } else {
                         $confirmarTel = normalize_phone_number((string) ($_POST['confirmar_telefono'] ?? ''));
-                        $confirmarCorreo = strtolower(trim((string) ($_POST['confirmar_correo'] ?? '')));
-                        $correoReal = strtolower(trim((string) $usuario['correo']));
 
-                        if ($confirmarTel === '' || $confirmarCorreo === '') {
-                            $error = 'Ingresa tu número de celular completo (9 dígitos) y tu correo completo para validar tu identidad.';
-                        } elseif (!hash_equals($telRegistrado, $confirmarTel) || !hash_equals($correoReal, $confirmarCorreo)) {
+                        if ($confirmarTel === '') {
+                            $error = 'Ingresa tu número de celular completo (9 dígitos) para validar tu identidad.';
+                        } elseif (!hash_equals($telRegistrado, $confirmarTel)) {
                             $prevCount = ($attemptsSameUser && (int) ($attemptsData['blocked_until'] ?? 0) === 0)
                                 ? (int) ($attemptsData['count'] ?? 0)
                                 : 0;
@@ -235,16 +228,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             save_stateless_session();
                             $rest = max(0, 5 - $newCount);
                             $error = $blockedUntil > 0
-                                ? 'Has superado los 5 intentos permitidos. Espera 15 minutos o solicita permiso del Director.'
-                                : "El número de teléfono o el correo completo no coinciden con la cuenta. Te quedan {$rest} intento(s).";
+                                ? 'Has superado los 5 intentos permitidos. Espera 15 minutos o elige permiso del Director.'
+                                : "El número de celular ingresado no coincide con la cuenta. Te quedan {$rest} intento(s).";
                         }
                     }
-                }
-            } elseif ($metodo === 'direccion' && $via === 'correo' && $telRegistrado !== '') {
-                // Si eligió permiso del Director y buscó por correo teniendo teléfono, verificar últimos 3 dígitos
-                $ultimos3 = trim((string) ($_POST['ultimos_digitos'] ?? ''));
-                if ($ultimos3 !== substr($telRegistrado, -3)) {
-                    $error = 'Los últimos 3 dígitos del número de teléfono vinculado no coinciden.';
                 }
             }
 
@@ -302,12 +289,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         } else {
                             unset($_SESSION['recovery_phone_attempts']);
                             save_stateless_session();
-                            registrar_auditoria('solicitud_reseteo_telefono_directo', "Validó celular {$telRegistrado} y correo para restablecer contraseña (vía búsqueda: {$via}).", (int) $usuario['id']);
+                            registrar_auditoria('solicitud_reseteo_telefono_directo', "Validó celular {$telRegistrado} para restablecer contraseña (vía búsqueda: {$via}).", (int) $usuario['id']);
                             $step = 3;
                             $tokenConfirm = $token;
                             $correoConfirm = $usuario['correo'];
                             $canalConfirm = 'telefono';
-                            $mensaje = 'Identidad confirmada con tu número de teléfono y correo. Define tu nueva contraseña segura.';
+                            $mensaje = 'Número de teléfono confirmado. Define tu nueva contraseña segura.';
                         }
                     } else {
                         $pdo->prepare("UPDATE solicitud_reseteo_password SET estado = 'rechazada' WHERE usuario_id = :uid AND estado = 'pendiente'")
@@ -373,8 +360,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 || $usuario['estado'] === '1'
             );
 
-            if (!$usuario || !$estadoActivo || !is_routable_email((string) $usuario['correo'])) {
-                $error = 'La cuenta no es válida, está desactivada o no tiene un correo real verificado.';
+            if (!$usuario || !$estadoActivo) {
+                $error = 'La cuenta no es válida o está desactivada.';
             } elseif (!empty($usuario['password_hash']) && password_verify($password, (string) $usuario['password_hash'])) {
                 $error = 'Por seguridad, la nueva contraseña debe ser diferente a tu contraseña actual.';
             } else {
@@ -500,10 +487,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <?php if ($step === 1): ?>
                 <h2 class="h4 fw-bold text-dark mb-1">Encuentra tu cuenta</h2>
-                <p class="text-muted small mb-3">Ingresa tu correo electrónico institucional real o tu número de celular vinculado para buscar tu cuenta.</p>
+                <p class="text-muted small mb-3">Busca tu cuenta por tu número de celular vinculado o por tu correo electrónico.</p>
             <?php elseif ($step === 2): ?>
                 <h2 class="h4 fw-bold text-dark mb-1">Restablece tu contraseña</h2>
-                <p class="text-muted small mb-3">¿Cómo quieres recibir el código para restablecer tu contraseña?</p>
+                <p class="text-muted small mb-3">Elige con qué opción deseas recuperar el acceso:</p>
             <?php else: ?>
                 <h2 class="h4 fw-bold text-dark mb-1">Código de seguridad y nueva clave</h2>
                 <p class="text-muted small mb-3">Verifica tu identidad y define una contraseña nueva y segura.</p>
@@ -522,18 +509,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <?php endif; ?>
 
             <?php if ($step === 1): ?>
-                <!-- PASO 1: Buscar cuenta por correo real o teléfono vinculado -->
+                <!-- PASO 1: Buscar cuenta por teléfono vinculado o correo electrónico -->
+                <?php
+                $tipoPrevio = (string) ($_POST['tipo_busqueda'] ?? (strpos($busquedaPrevia, '@') !== false ? 'correo' : 'telefono'));
+                if (!in_array($tipoPrevio, ['telefono', 'correo'], true)) {
+                    $tipoPrevio = 'telefono';
+                }
+                ?>
                 <form method="POST" class="mt-2">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                     <input type="hidden" name="action" value="buscar_cuenta">
+                    <input type="hidden" name="tipo_busqueda" id="tipo_busqueda" value="<?= htmlspecialchars($tipoPrevio) ?>">
+
+                    <div class="btn-group w-100 mb-3" role="group" aria-label="Buscar cuenta por">
+                        <button type="button" class="btn btn-sm <?= $tipoPrevio === 'telefono' ? 'btn-primary' : 'btn-outline-secondary' ?> search-mode-btn" data-mode="telefono">
+                            <i class="bi bi-phone me-1"></i> Buscar por Teléfono
+                        </button>
+                        <button type="button" class="btn btn-sm <?= $tipoPrevio === 'correo' ? 'btn-primary' : 'btn-outline-secondary' ?> search-mode-btn" data-mode="correo">
+                            <i class="bi bi-envelope me-1"></i> Buscar por Correo
+                        </button>
+                    </div>
+
                     <div class="mb-3">
-                        <label for="identificador" class="form-label">Correo electrónico o número de celular</label>
+                        <label for="identificador" class="form-label" id="identificadorLabel">
+                            <?= $tipoPrevio === 'correo' ? 'Correo electrónico de tu cuenta' : 'Número de celular vinculado (9 dígitos)' ?>
+                        </label>
                         <div class="input-group">
-                            <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-search"></i></span>
-                            <input type="text" class="form-control border-start-0" id="identificador" name="identificador" value="<?= htmlspecialchars($busquedaPrevia) ?>" placeholder="usuario@colegio.edu.pe o 987654321" required autofocus autocomplete="username">
+                            <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi <?= $tipoPrevio === 'correo' ? 'bi-envelope' : 'bi-phone' ?>" id="identificadorIcon"></i></span>
+                            <input type="<?= $tipoPrevio === 'correo' ? 'email' : 'tel' ?>"
+                                   class="form-control border-start-0"
+                                   id="identificador"
+                                   name="identificador"
+                                   value="<?= htmlspecialchars($busquedaPrevia) ?>"
+                                   placeholder="<?= $tipoPrevio === 'correo' ? 'usuario@colegio.edu.pe' : 'Ej: 987654321' ?>"
+                                   inputmode="<?= $tipoPrevio === 'correo' ? 'email' : 'tel' ?>"
+                                   required autofocus autocomplete="username">
                         </div>
                         <div class="form-text small mt-1">
-                            Solo cuentas con correo real activo pueden recuperar su acceso.
+                            Puedes buscar con cualquiera de los dos datos registrados en tu usuario.
                         </div>
                     </div>
 
@@ -617,15 +630,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                     <?php else: ?>
                                         <div class="mt-2 pt-2 border-top recovery-subfields" data-method="telefono" <?= $metodoPrevio === 'telefono' ? '' : 'style="display:none;"' ?>>
                                             <div class="text-muted mb-2" style="font-size: 0.76rem;">
-                                                Confirma tu número de celular y correo completos registrados en esta cuenta para validar tu identidad:
-                                            </div>
-                                            <div class="mb-2">
-                                                <label class="form-label small mb-1 text-dark" for="confirmar_telefono">Celular completo (<?= htmlspecialchars($maskedPhone) ?>)</label>
-                                                <input type="text" class="form-control form-control-sm font-monospace" id="confirmar_telefono" name="confirmar_telefono" maxlength="9" inputmode="numeric" value="<?= htmlspecialchars((string) ($_POST['confirmar_telefono'] ?? '')) ?>" placeholder="9 dígitos, ej: 987654321">
+                                                Confirma tu número de celular completo registrado en esta cuenta (no necesitas recordar tu correo):
                                             </div>
                                             <div>
-                                                <label class="form-label small mb-1 text-dark" for="confirmar_correo">Correo completo (<?= htmlspecialchars($maskedEmail) ?>)</label>
-                                                <input type="email" class="form-control form-control-sm" id="confirmar_correo" name="confirmar_correo" value="<?= htmlspecialchars((string) ($_POST['confirmar_correo'] ?? '')) ?>" placeholder="ejemplo@colegio.edu.pe">
+                                                <label class="form-label small mb-1 text-dark" for="confirmar_telefono">Celular completo (<?= htmlspecialchars($maskedPhone) ?>)</label>
+                                                <input type="text" class="form-control form-control-sm font-monospace" id="confirmar_telefono" name="confirmar_telefono" maxlength="9" inputmode="numeric" value="<?= htmlspecialchars((string) ($_POST['confirmar_telefono'] ?? '')) ?>" placeholder="9 dígitos, ej: 987654321">
                                             </div>
                                         </div>
                                     <?php endif; ?>
@@ -644,12 +653,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 <div class="text-muted" style="font-size: 0.78rem;">
                                     El Director verá tu solicitud en el panel de Permisos<?= $maskedPhone !== '' ? ' junto con tu celular (' . htmlspecialchars($maskedPhone) . ')' : '' ?> y te entregará el código de 6 dígitos.
                                 </div>
-                                <?php if ($viaBusqueda === 'correo' && $tieneTelefono): ?>
-                                    <div class="mt-2 pt-2 border-top recovery-subfields" data-method="direccion" <?= $metodoPrevio === 'direccion' ? '' : 'style="display:none;"' ?>>
-                                        <label class="form-label small mb-1 text-dark" for="ultimos_digitos">Confirma los últimos 3 dígitos de tu celular (<?= htmlspecialchars($maskedPhone) ?>):</label>
-                                        <input type="text" class="form-control form-control-sm font-monospace" id="ultimos_digitos" name="ultimos_digitos" maxlength="3" pattern="[0-9]{3}" inputmode="numeric" value="<?= htmlspecialchars((string) ($_POST['ultimos_digitos'] ?? '')) ?>" placeholder="Ej: 803">
-                                    </div>
-                                <?php endif; ?>
                             </div>
                         </label>
                     </div>
