@@ -689,7 +689,7 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="../assets/css/app.css">
-    <link rel="stylesheet" href="../assets/css/matriculas.css">
+    <link rel="stylesheet" href="../assets/css/matriculas.css?v=2">
 </head>
 <body>
 <?php render_app_header(panel_home_path(), 'logout.php'); ?>
@@ -721,51 +721,84 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
     </div>
     <?php if ($mensaje !== ''): ?><div class="alert alert-success d-flex align-items-center gap-2 mb-3 shadow-sm border-0"><i class="bi bi-check-circle-fill fs-5"></i> <?= htmlspecialchars($mensaje) ?></div><?php endif; ?>
     <?php if ($error !== ''): ?><div class="alert alert-danger d-flex align-items-center gap-2 mb-3 shadow-sm border-0" role="alert"><i class="bi bi-exclamation-triangle-fill fs-5"></i> <?= htmlspecialchars($error) ?></div><?php endif; ?>
-    <?php if ($puedeMatricular): ?><section class="form-card mb-4"><div class="p-4"><h2 class="h5 mb-3 fw-bold text-dark d-flex align-items-center gap-2"><i class="bi bi-journal-plus text-primary"></i> Nueva matrícula</h2><form method="POST" class="row g-3">
+    <?php if ($puedeMatricular): ?><section class="form-card mb-4"><div class="p-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <h2 class="h5 mb-0 fw-bold text-dark d-flex align-items-center gap-2"><i class="bi bi-journal-plus text-primary"></i> Nueva matrícula</h2>
+            <div class="step-tracker" id="matricula-steps" aria-label="Progreso de matrícula">
+                <span class="step-pill is-active" id="step-pill-1"><i class="bi bi-1-circle-fill"></i> Estudiante</span>
+                <span class="step-pill" id="step-pill-2"><i class="bi bi-2-circle"></i> Grado y sección</span>
+                <span class="step-pill" id="step-pill-3"><i class="bi bi-3-circle"></i> Padres y apoderado</span>
+            </div>
+        </div>
+        <form method="POST" id="matricula-form" class="row g-3">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES) ?>">
         <div class="col-12"><fieldset><legend class="form-label fs-6 fw-semibold">Tipo de estudiante</legend><div class="d-flex gap-4"><label class="form-check"><input class="form-check-input" type="radio" name="modo_estudiante" value="nuevo" <?= $estudianteId === null ? 'checked' : '' ?>><span class="form-check-label fw-medium">Nuevo Estudiante</span></label><label class="form-check"><input class="form-check-input" type="radio" name="modo_estudiante" value="existente" <?= $estudianteId !== null ? 'checked' : '' ?>><span class="form-check-label fw-medium">Estudiante Existente</span></label></div></fieldset></div>
         <input type="hidden" id="estudiante_id" name="estudiante_id" value="<?= htmlspecialchars((string) ($estudianteId ?? '')) ?>">
-        <div class="col-12 d-none" id="buscar-estudiante-wrap"><label class="form-label" for="buscar-estudiante">Buscar por DNI o nombre</label><input class="form-control" id="buscar-estudiante" autocomplete="off"><div id="estudiante-sugerencias" class="list-group mt-1"></div></div>
+        <div class="col-12 d-none" id="buscar-estudiante-wrap"><label class="form-label" for="buscar-estudiante">Buscar estudiante registrado (por DNI o nombre)</label><input class="form-control" id="buscar-estudiante" autocomplete="off" placeholder="Escribe al menos 2 caracteres del DNI o nombre..."><div id="estudiante-sugerencias" class="list-group mt-1"></div></div>
         <input type="hidden" id="hermano_id" name="hermano_id" value="<?= htmlspecialchars((string) ($_POST['hermano_id'] ?? '')) ?>">
         <div class="col-12" id="buscar-hermano-wrap"><label class="form-label" for="buscar-hermano">¿Vincular con hermano ya registrado? (opcional)</label><input class="form-control" id="buscar-hermano" autocomplete="off" placeholder="Buscar por DNI o nombre del hermano"><div id="hermano-sugerencias" class="list-group mt-1"></div><div class="form-text">Se completarán sus padres y responsables; el nuevo estudiante compartirá el responsable principal seleccionado.</div></div>
-        <div class="col-md-4"><label class="form-label required" for="nombres">Nombres</label><input class="form-control" id="nombres" name="nombres" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST['nombres'] ?? '') ?>" required></div>
-        <div class="col-md-4"><label class="form-label required" for="apellido_paterno">Apellido paterno</label><input class="form-control" id="apellido_paterno" name="apellido_paterno" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST['apellido_paterno'] ?? '') ?>" required></div>
-        <div class="col-md-4"><label class="form-label required" for="apellido_materno">Apellido materno</label><input class="form-control" id="apellido_materno" name="apellido_materno" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST['apellido_materno'] ?? '') ?>" required></div>
-        <div class="col-md-3"><label class="form-label required" for="dni">DNI</label><input class="form-control" id="dni" name="dni" inputmode="numeric" maxlength="8" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST['dni'] ?? '') ?>" required></div>
-        <div class="col-md-3"><label class="form-label required" for="nivel_id">Nivel</label><select class="form-select" id="nivel_id" name="nivel_id" required><option value="">Seleccionar</option><?php foreach ($levelOptions as $option): ?><option value="<?= (int) $option['id'] ?>" <?= (($_POST['nivel_id'] ?? '') == (string) $option['id']) ? 'selected' : '' ?>><?= htmlspecialchars($option['nombre']) ?></option><?php endforeach; ?></select></div>
-        <div class="col-md-3"><label class="form-label required" for="grado_id">Grado</label><select class="form-select" id="grado_id" name="grado_id" required><option value="">Seleccionar</option><?php foreach ($gradeOptions as $option): ?><option value="<?= (int) $option['id'] ?>" data-nivel-id="<?= (int) $option['nivel_id'] ?>" data-numero="<?= (int) $option['numero'] ?>" <?= (($_POST['grado_id'] ?? '') == (string) $option['id']) ? 'selected' : '' ?>><?= htmlspecialchars($option['grado']) ?></option><?php endforeach; ?></select></div>
-        <div class="col-md-3"><label class="form-label required" for="seccion_id">Sección</label><select class="form-select" id="seccion_id" name="seccion_id" required><option value="">Seleccionar</option><?php foreach ($sectionOptions as $option): ?><option value="<?= (int) $option['seccion_id'] ?>" data-grado-id="<?= (int) $option['grado_id'] ?>" data-grado-seccion-id="<?= (int) $option['grado_seccion_id'] ?>" <?= (($_POST['seccion_id'] ?? '') == (string) $option['seccion_id']) ? 'selected' : '' ?>><?= htmlspecialchars($option['seccion']) ?></option><?php endforeach; ?></select></div>
-        <input type="hidden" id="grado_seccion_id" name="grado_seccion_id" value="<?= htmlspecialchars($_POST['grado_seccion_id'] ?? '') ?>">
-        <div class="col-md-2">
-            <label class="form-label required" for="anio">Año</label>
-            <?php
-            $activeYears = array_values(array_filter($yearOptions, static fn (array $y): bool => !empty($y['activo'])));
-            $selectedYear = (int) ($_POST['anio'] ?? date('Y'));
-            ?>
-            <select class="form-select" id="anio" name="anio" required>
-                <?php foreach ($activeYears as $yearOpt): ?>
-                    <option value="<?= (int) $yearOpt['anio'] ?>" <?= $selectedYear === (int) $yearOpt['anio'] ? 'selected' : '' ?>>
-                        <?= (int) $yearOpt['anio'] ?>
-                    </option>
-                <?php endforeach; ?>
-                <?php if (!$activeYears): ?>
-                    <option value="<?= $selectedYear ?>" selected><?= $selectedYear ?></option>
-                <?php endif; ?>
-            </select>
+        <div class="col-12 row g-3 mx-0 px-0" id="bloque-estudiante-datos">
+            <div class="col-md-4"><label class="form-label required" for="nombres">Nombres</label><input class="form-control" id="nombres" name="nombres" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST['nombres'] ?? '') ?>" required></div>
+            <div class="col-md-4"><label class="form-label required" for="apellido_paterno">Apellido paterno</label><input class="form-control" id="apellido_paterno" name="apellido_paterno" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST['apellido_paterno'] ?? '') ?>" required></div>
+            <div class="col-md-4"><label class="form-label required" for="apellido_materno">Apellido materno</label><input class="form-control" id="apellido_materno" name="apellido_materno" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST['apellido_materno'] ?? '') ?>" required></div>
+            <div class="col-md-3"><label class="form-label required" for="dni">DNI</label><input class="form-control" id="dni" name="dni" inputmode="numeric" maxlength="8" pattern="\d{8}" placeholder="8 dígitos" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST['dni'] ?? '') ?>" required></div>
         </div>
-        <div class="col-12 row g-3" id="family-contact-fields">
-            <h3 class="h6 border-bottom pb-2 mt-3 fw-bold text-dark d-flex align-items-center gap-2"><i class="bi bi-people-fill text-primary"></i> Padres o contactos de emergencia</h3>
+        <div class="col-12" id="hint-paso-1">
+            <div class="step-hint"><i class="bi bi-arrow-down-circle text-primary me-1"></i> Completa los nombres, apellidos y DNI (8 dígitos) del estudiante para continuar con <strong>Nivel, Grado y Sección</strong>.</div>
+        </div>
+        <div class="col-12 row g-3 mx-0 px-0 d-none step-reveal" id="bloque-academico">
+            <div class="col-12"><h3 class="step-section-title d-flex align-items-center gap-2 mb-0"><i class="bi bi-mortarboard-fill text-primary"></i> Ubicación académica</h3></div>
+            <div class="col-md-3"><label class="form-label required" for="nivel_id">Nivel</label><select class="form-select" id="nivel_id" name="nivel_id" required><option value="">Seleccionar</option><?php foreach ($levelOptions as $option): ?><option value="<?= (int) $option['id'] ?>" <?= (($_POST['nivel_id'] ?? '') == (string) $option['id']) ? 'selected' : '' ?>><?= htmlspecialchars($option['nombre']) ?></option><?php endforeach; ?></select></div>
+            <div class="col-md-3"><label class="form-label required" for="grado_id">Grado</label><select class="form-select" id="grado_id" name="grado_id" required><option value="">Seleccionar</option><?php foreach ($gradeOptions as $option): ?><option value="<?= (int) $option['id'] ?>" data-nivel-id="<?= (int) $option['nivel_id'] ?>" data-numero="<?= (int) $option['numero'] ?>" <?= (($_POST['grado_id'] ?? '') == (string) $option['id']) ? 'selected' : '' ?>><?= htmlspecialchars($option['grado']) ?></option><?php endforeach; ?></select></div>
+            <div class="col-md-3"><label class="form-label required" for="seccion_id">Sección</label><select class="form-select" id="seccion_id" name="seccion_id" required><option value="">Seleccionar</option><?php foreach ($sectionOptions as $option): ?><option value="<?= (int) $option['seccion_id'] ?>" data-grado-id="<?= (int) $option['grado_id'] ?>" data-grado-seccion-id="<?= (int) $option['grado_seccion_id'] ?>" <?= (($_POST['seccion_id'] ?? '') == (string) $option['seccion_id']) ? 'selected' : '' ?>><?= htmlspecialchars($option['seccion']) ?></option><?php endforeach; ?></select></div>
+            <input type="hidden" id="grado_seccion_id" name="grado_seccion_id" value="<?= htmlspecialchars($_POST['grado_seccion_id'] ?? '') ?>">
+            <div class="col-md-3">
+                <label class="form-label required" for="anio">Año</label>
+                <?php
+                $activeYears = array_values(array_filter($yearOptions, static fn (array $y): bool => !empty($y['activo'])));
+                $selectedYear = (int) ($_POST['anio'] ?? date('Y'));
+                ?>
+                <select class="form-select" id="anio" name="anio" required>
+                    <?php foreach ($activeYears as $yearOpt): ?>
+                        <option value="<?= (int) $yearOpt['anio'] ?>" <?= $selectedYear === (int) $yearOpt['anio'] ? 'selected' : '' ?>>
+                            <?= (int) $yearOpt['anio'] ?>
+                        </option>
+                    <?php endforeach; ?>
+                    <?php if (!$activeYears): ?>
+                        <option value="<?= $selectedYear ?>" selected><?= $selectedYear ?></option>
+                    <?php endif; ?>
+                </select>
+            </div>
+            <div class="col-12" id="hint-paso-2">
+                <div class="step-hint"><i class="bi bi-arrow-down-circle text-primary me-1"></i> Elige <strong>Nivel, Grado y Sección</strong> para habilitar el registro de padres y apoderado.</div>
+            </div>
+        </div>
+        <div class="col-12 row g-3 mx-0 px-0 d-none step-reveal" id="family-contact-fields">
+            <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom pb-2 mt-2">
+                <h3 class="h6 mb-0 fw-bold text-dark d-flex align-items-center gap-2"><i class="bi bi-people-fill text-primary"></i> Padres o contactos de emergencia</h3>
+                <div class="d-flex flex-wrap gap-2" id="family-toggles" aria-label="Mostrar fichas de responsables">
+                    <button type="button" class="btn btn-sm btn-primary family-toggle-btn" data-family-toggle="padre">
+                        <i class="bi bi-person-fill"></i> Padre
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary family-toggle-btn" data-family-toggle="madre">
+                        <i class="bi bi-plus-circle"></i> Madre
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary family-toggle-btn" data-family-toggle="emergencia">
+                        <i class="bi bi-plus-circle"></i> Contacto de emergencia
+                    </button>
+                </div>
+            </div>
             <?php foreach ([
                 'padre' => ['Padre', 'padre'],
                 'madre' => ['Madre', 'madre'],
                 'emergencia' => ['Contacto de emergencia', 'emergencia'],
             ] as $prefix => [$label, $type]): ?>
-                <fieldset class="col-12 row g-3 border rounded p-3 mx-0">
+                <fieldset class="col-12 row g-3 border rounded p-3 mx-0" data-family-card="<?= htmlspecialchars($prefix) ?>">
                     <legend class="float-none w-auto px-2 fs-6 fw-semibold text-secondary"><?= htmlspecialchars($label) ?></legend>
                     <div class="col-12">
                         <label class="form-check-label fw-semibold text-primary">
                             <input class="form-check-input me-2" type="radio" name="apoderado_principal"
-                                   value="<?= htmlspecialchars($type) ?>" required
+                                   value="<?= htmlspecialchars($type) ?>"
                                    <?= (($_POST['apoderado_principal'] ?? '') === $type) ? 'checked' : '' ?>>
                             Responsable de la matrícula actual (Apoderado Principal)
                         </label>
@@ -780,8 +813,11 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
                     <div class="col-md-3"><label class="form-label" for="<?= $prefix ?>_celular">Celular</label><input class="form-control" id="<?= $prefix ?>_celular" name="<?= $prefix ?>_celular" minlength="9" maxlength="9" pattern="[0-9]{9}" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST[$prefix . '_celular'] ?? '') ?>"></div>
                 </fieldset>
             <?php endforeach; ?>
+            <div class="col-12" id="hint-paso-3">
+                <div class="step-hint"><i class="bi bi-info-circle text-primary me-1"></i> Completa los datos obligatorios de al menos un responsable (DNI, nombres y apellido paterno; para emergencia también parentesco y celular) y márcalo como <strong>Apoderado Principal</strong> para guardar la matrícula.</div>
+            </div>
         </div>
-        <div class="col-12 pt-2"><button class="btn btn-primary d-inline-flex align-items-center gap-2 px-4 shadow-sm fw-semibold" style="border-radius: 10px;" type="submit"><i class="bi bi-check-circle-fill"></i> Guardar matrícula</button></div>
+        <div class="col-12 pt-2 d-none step-reveal" id="bloque-guardar"><button class="btn btn-primary d-inline-flex align-items-center gap-2 px-4 shadow-sm fw-semibold" style="border-radius: 10px;" type="submit"><i class="bi bi-check-circle-fill"></i> Guardar matrícula</button></div>
     </form></div></section><?php endif; ?>
     <section class="table-card p-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -866,6 +902,6 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
         <div id="matriculas-pagination" class="mt-2" data-live-pagination-form="#matriculas-filter-form"><?= $paginationHtml ?></div>
     </section>
 </main>
-<script src="../assets/js/matriculas.js" defer></script>
+<script src="../assets/js/matriculas.js?v=2" defer></script>
 </body>
 </html>

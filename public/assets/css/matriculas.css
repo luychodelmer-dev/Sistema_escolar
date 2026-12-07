@@ -66,3 +66,62 @@ body {
             border-radius: 7px;
         }
         .required::after { content: ' *'; color: #dc3545; }
+        .step-tracker {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+        }
+        .step-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            padding: 0.4rem 0.85rem;
+            border-radius: 999px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            background: #f1f5f9;
+            color: #64748b;
+            border: 1px solid #e2e8f0;
+            transition: all 0.2s ease;
+        }
+        .step-pill.is-active {
+            background: #eff6ff;
+            color: #1d4ed8;
+            border-color: #93c5fd;
+        }
+        .step-pill.is-done {
+            background: #ecfdf5;
+            color: #047857;
+            border-color: #6ee7b7;
+        }
+        .step-section-title {
+            font-size: 0.96rem;
+            font-weight: 700;
+            color: #0f172a;
+            border-bottom: 1px solid #e2e8f0;
+            padding-bottom: 0.45rem;
+            margin-top: 0.25rem;
+        }
+        .step-hint {
+            background: #f8fafc;
+            border: 1px dashed #cbd5e1;
+            border-radius: 10px;
+            padding: 0.65rem 0.9rem;
+            font-size: 0.86rem;
+            color: #475569;
+        }
+        .family-toggle-btn {
+            border-radius: 10px;
+            font-weight: 600;
+            font-size: 0.88rem;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+        @keyframes stepFadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .step-reveal {
+            animation: stepFadeIn 0.22s ease-out;
+        }

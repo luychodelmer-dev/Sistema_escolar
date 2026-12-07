@@ -14,11 +14,36 @@ document.addEventListener('DOMContentLoaded', () => {
     const familyPrefixes = ['padre', 'madre', 'emergencia'];
     const studentDataInputs = ['nombres', 'apellido_paterno', 'apellido_materno', 'dni'].map((id) => document.getElementById(id));
     const studentModeRadios = document.querySelectorAll('input[name="modo_estudiante"]');
+    const matriculaForm = document.getElementById('matricula-form');
+    const bloqueEstudianteDatos = document.getElementById('bloque-estudiante-datos');
+    const bloqueAcademico = document.getElementById('bloque-academico');
+    const bloqueGuardar = document.getElementById('bloque-guardar');
+    const hintPaso1 = document.getElementById('hint-paso-1');
+    const hintPaso2 = document.getElementById('hint-paso-2');
+    const hintPaso3 = document.getElementById('hint-paso-3');
+    const stepPills = [
+        document.getElementById('step-pill-1'),
+        document.getElementById('step-pill-2'),
+        document.getElementById('step-pill-3')
+    ];
+    const familyToggleButtons = document.querySelectorAll('[data-family-toggle]');
+    const familyCards = {};
+    familyPrefixes.forEach((prefix) => {
+        familyCards[prefix] = document.querySelector(`[data-family-card="${prefix}"]`);
+    });
+    const openFamilyCards = new Set();
+
     let studentSearchTimer;
     let studentSearchRequest;
     let studentDataRequest;
     let siblingSearchTimer;
     let siblingSearchRequest;
+
+    const yearSelect = document.getElementById('anio');
+    const levelSelect = document.getElementById('nivel_id');
+    const gradeSelect = document.getElementById('grado_id');
+    const sectionSelect = document.getElementById('seccion_id');
+    const gradeSectionInput = document.getElementById('grado_seccion_id');
 
     const filterForm = document.getElementById('matriculas-filter-form');
     const filterLevelSelect = document.getElementById('filtro-nivel');
@@ -71,6 +96,201 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (!estudianteIdInput || !buscarEstudianteInput) return;
 
+    function getCurrentMode() {
+        const checked = document.querySelector('input[name="modo_estudiante"]:checked');
+        return checked ? checked.value : (estudianteIdInput.value ? 'existente' : 'nuevo');
+    }
+
+    function getContactFieldValue(prefix, field) {
+        const el = document.getElementById(`${prefix}_${field}`);
+        return el ? el.value.trim() : '';
+    }
+
+    function contactHasAnyData(prefix) {
+        const fields = prefix === 'emergencia'
+            ? ['dni', 'nombres', 'apellido_paterno', 'apellido_materno', 'parentesco', 'celular']
+            : ['dni', 'nombres', 'apellido_paterno', 'apellido_materno', 'celular'];
+        const radio = document.querySelector(`input[name="apoderado_principal"][value="${prefix}"]`);
+        return Boolean(radio?.checked) || fields.some((field) => getContactFieldValue(prefix, field) !== '');
+    }
+
+    function isContactComplete(prefix) {
+        const dni = getContactFieldValue(prefix, 'dni');
+        const nombres = getContactFieldValue(prefix, 'nombres');
+        const paterno = getContactFieldValue(prefix, 'apellido_paterno');
+        const celular = getContactFieldValue(prefix, 'celular');
+        if (!/^\d{8}$/.test(dni) || nombres === '' || paterno === '') {
+            return false;
+        }
+        if (prefix === 'emergencia') {
+            const parentesco = getContactFieldValue(prefix, 'parentesco');
+            return parentesco !== '' && /^\d{9}$/.test(celular);
+        }
+        return celular === '' || /^\d{9}$/.test(celular);
+    }
+
+    function isStep1Complete() {
+        if (getCurrentMode() === 'existente') {
+            return estudianteIdInput.value.trim() !== '';
+        }
+        const [nombresEl, paternoEl, maternoEl, dniEl] = studentDataInputs;
+        const dniVal = dniEl ? dniEl.value.trim() : '';
+        return Boolean(
+            nombresEl?.value.trim()
+            && paternoEl?.value.trim()
+            && maternoEl?.value.trim()
+            && /^\d{8}$/.test(dniVal)
+        );
+    }
+
+    function isStep2Complete() {
+        return Boolean(
+            levelSelect?.value
+            && gradeSelect?.value
+            && sectionSelect?.value
+            && (!yearSelect || yearSelect.value)
+        );
+    }
+
+    function isStep3Complete() {
+        const selectedPrimary = document.querySelector('input[name="apoderado_principal"]:checked');
+        if (!selectedPrimary || !isContactComplete(selectedPrimary.value)) {
+            return false;
+        }
+        // Si otro responsable abierto tiene algún dato ingresado, también debe quedar válido
+        return familyPrefixes.every((prefix) => !contactHasAnyData(prefix) || isContactComplete(prefix));
+    }
+
+    function setStepPillState(pill, state) {
+        if (!pill) return;
+        pill.classList.remove('is-active', 'is-done');
+        if (state === 'done') pill.classList.add('is-done');
+        if (state === 'active') pill.classList.add('is-active');
+    }
+
+    function ensureInitialFamilySelection() {
+        openFamilyCards.clear();
+        familyPrefixes.forEach((prefix) => {
+            if (contactHasAnyData(prefix)) {
+                openFamilyCards.add(prefix);
+            }
+        });
+        if (openFamilyCards.size === 0) {
+            openFamilyCards.add('padre');
+        }
+    }
+
+    function syncFamilyCards() {
+        const labels = {
+            padre: 'Padre',
+            madre: 'Madre',
+            emergencia: 'Contacto de emergencia'
+        };
+        familyPrefixes.forEach((prefix) => {
+            const card = familyCards[prefix];
+            const hasData = contactHasAnyData(prefix);
+            if (hasData) openFamilyCards.add(prefix);
+            const isOpen = openFamilyCards.has(prefix);
+
+            if (card) {
+                card.classList.toggle('d-none', !isOpen);
+                const radio = card.querySelector('input[name="apoderado_principal"]');
+                if (radio) {
+                    radio.required = isOpen && Boolean(familyContactFields && !familyContactFields.classList.contains('d-none'));
+                }
+            }
+
+            const btn = document.querySelector(`[data-family-toggle="${prefix}"]`);
+            if (btn) {
+                const completo = hasData && isContactComplete(prefix);
+                btn.classList.toggle('btn-primary', isOpen && !completo);
+                btn.classList.toggle('btn-success', completo);
+                btn.classList.toggle('btn-outline-secondary', !isOpen && !completo);
+
+                const iconClass = completo
+                    ? 'bi-check-circle-fill'
+                    : (isOpen ? 'bi-dash-circle' : 'bi-plus-circle');
+                btn.innerHTML = `<i class="bi ${iconClass}"></i> ${labels[prefix]}`;
+            }
+        });
+    }
+
+    function syncProgressiveFlow() {
+        const mode = getCurrentMode();
+        const step1Ok = isStep1Complete();
+        const step2Ok = isStep2Complete();
+        const hasAcademicPreload = Boolean(levelSelect?.value || gradeSelect?.value || sectionSelect?.value);
+        const hasFamilyPreload = familyPrefixes.some((prefix) => contactHasAnyData(prefix));
+
+        if (bloqueEstudianteDatos) {
+            const showStudentFields = mode === 'nuevo' || step1Ok;
+            bloqueEstudianteDatos.classList.toggle('d-none', !showStudentFields);
+        }
+
+        const showAcademic = step1Ok || hasAcademicPreload;
+        if (bloqueAcademico) {
+            bloqueAcademico.classList.toggle('d-none', !showAcademic);
+            [levelSelect, gradeSelect, sectionSelect, yearSelect].forEach((sel) => {
+                if (sel) sel.required = showAcademic;
+            });
+        }
+
+        const showFamily = (step1Ok && step2Ok) || hasFamilyPreload;
+        if (familyContactFields) {
+            familyContactFields.classList.toggle('d-none', !showFamily);
+        }
+
+        syncFamilyCards();
+        const step3Ok = showFamily && isStep3Complete();
+
+        if (hintPaso1) {
+            hintPaso1.classList.toggle('d-none', step1Ok);
+            const hintBox = hintPaso1.querySelector('.step-hint');
+            if (hintBox) {
+                hintBox.innerHTML = mode === 'existente'
+                    ? '<i class="bi bi-arrow-up-circle text-primary me-1"></i> Busca y selecciona al estudiante registrado para cargar sus datos académicos y familiares.'
+                    : '<i class="bi bi-arrow-down-circle text-primary me-1"></i> Completa los nombres, apellidos y DNI (8 dígitos) del estudiante para continuar con <strong>Nivel, Grado y Sección</strong>.';
+            }
+        }
+        if (hintPaso2) {
+            hintPaso2.classList.toggle('d-none', step2Ok);
+        }
+        if (hintPaso3) {
+            hintPaso3.classList.toggle('d-none', step3Ok);
+        }
+        if (bloqueGuardar) {
+            bloqueGuardar.classList.toggle('d-none', !step3Ok);
+        }
+
+        setStepPillState(stepPills[0], step1Ok ? 'done' : 'active');
+        setStepPillState(stepPills[1], step2Ok ? 'done' : (showAcademic ? 'active' : 'pending'));
+        setStepPillState(stepPills[2], step3Ok ? 'done' : (showFamily ? 'active' : 'pending'));
+    }
+
+    familyToggleButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const prefix = btn.dataset.familyToggle;
+            if (!prefix) return;
+            if (openFamilyCards.has(prefix)) {
+                if (contactHasAnyData(prefix) && openFamilyCards.size === 1) {
+                    return;
+                }
+                if (!contactHasAnyData(prefix) && openFamilyCards.size > 1) {
+                    openFamilyCards.delete(prefix);
+                } else if (!contactHasAnyData(prefix) && openFamilyCards.size === 1) {
+                    return;
+                } else if (openFamilyCards.size > 1) {
+                    openFamilyCards.delete(prefix);
+                }
+            } else {
+                openFamilyCards.add(prefix);
+                const firstInput = document.getElementById(`${prefix}_dni`);
+                setTimeout(() => firstInput?.focus(), 30);
+            }
+            syncProgressiveFlow();
+        });
+    });
+
     function clearFamilyData() {
         familyPrefixes.forEach((prefix) => {
             ['dni', 'nombres', 'apellido_paterno', 'apellido_materno', 'celular'].forEach((field) => {
@@ -83,6 +303,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.querySelectorAll('input[name="apoderado_principal"]').forEach((radio) => {
             radio.checked = false;
         });
+        ensureInitialFamilySelection();
     }
 
     function fillFamilyData(family, lastMatricula) {
@@ -104,13 +325,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 radio.checked = true;
             }
         });
+        ensureInitialFamilySelection();
+        syncProgressiveFlow();
     }
 
     function setStudentMode(mode, clear = true) {
         const existing = mode === 'existente';
         if (buscarEstudianteWrap) buscarEstudianteWrap.classList.toggle('d-none', !existing);
         if (buscarHermanoWrap) buscarHermanoWrap.classList.toggle('d-none', existing);
-        if (familyContactFields) familyContactFields.classList.remove('d-none');
         studentDataInputs.forEach((input) => {
             if (input) {
                 input.readOnly = existing;
@@ -124,23 +346,52 @@ document.addEventListener('DOMContentLoaded', () => {
             if (estudianteSugerencias) estudianteSugerencias.replaceChildren();
         }
         if (existing && clear) {
+            estudianteIdInput.value = '';
+            clearFamilyData();
             if (hermanoIdInput) hermanoIdInput.value = '';
             if (buscarHermanoInput) buscarHermanoInput.value = '';
             if (hermanoSugerencias) hermanoSugerencias.replaceChildren();
         }
+        syncProgressiveFlow();
     }
 
     studentModeRadios.forEach((radio) => {
         radio.addEventListener('change', () => setStudentMode(radio.value));
     });
+    studentDataInputs.forEach((input) => {
+        if (input) {
+            input.addEventListener('input', syncProgressiveFlow);
+            input.addEventListener('change', syncProgressiveFlow);
+        }
+    });
+    if (familyContactFields) {
+        familyContactFields.addEventListener('input', syncProgressiveFlow);
+        familyContactFields.addEventListener('change', syncProgressiveFlow);
+    }
+    if (matriculaForm) {
+        matriculaForm.addEventListener('submit', (e) => {
+            if (!isStep1Complete() || !isStep2Complete() || !isStep3Complete()) {
+                e.preventDefault();
+                syncProgressiveFlow();
+                if (!isStep1Complete()) {
+                    const target = getCurrentMode() === 'existente' ? buscarEstudianteInput : studentDataInputs.find((el) => el && !el.value.trim());
+                    target?.focus();
+                } else if (!isStep2Complete()) {
+                    const target = [levelSelect, gradeSelect, sectionSelect].find((el) => el && !el.value);
+                    target?.focus();
+                }
+            }
+        });
+    }
+    ensureInitialFamilySelection();
     setStudentMode(estudianteIdInput.value ? 'existente' : 'nuevo', false);
 
     buscarEstudianteInput.addEventListener('input', () => {
         estudianteIdInput.value = '';
         studentDataRequest?.abort();
-        if (familyContactFields) familyContactFields.classList.remove('d-none');
         studentDataInputs.forEach((input) => { if (input) input.value = ''; });
         clearFamilyData();
+        syncProgressiveFlow();
         if (estudianteSugerencias) estudianteSugerencias.replaceChildren();
         clearTimeout(studentSearchTimer);
         studentSearchRequest?.abort();
@@ -167,7 +418,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (studentDataInputs[3]) studentDataInputs[3].value = estudiante.dni;
                         buscarEstudianteInput.value = opcion.textContent;
                         if (estudianteSugerencias) estudianteSugerencias.replaceChildren();
-                        if (familyContactFields) familyContactFields.classList.remove('d-none');
+                        syncProgressiveFlow();
                         loadExistingStudent(estudiante.id);
                     });
                     if (estudianteSugerencias) estudianteSugerencias.append(opcion);
@@ -266,11 +517,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    const levelSelect = document.getElementById('nivel_id');
-    const gradeSelect = document.getElementById('grado_id');
-    const sectionSelect = document.getElementById('seccion_id');
-    const gradeSectionInput = document.getElementById('grado_seccion_id');
-
     const allGradeOptions = gradeSelect
         ? Array.from(gradeSelect.options)
             .filter((opt) => opt.value !== '')
@@ -340,10 +586,23 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     if (levelSelect && gradeSelect && sectionSelect) {
-        levelSelect.addEventListener('change', updateGrades);
-        gradeSelect.addEventListener('change', updateSections);
-        sectionSelect.addEventListener('change', updateSections);
+        levelSelect.addEventListener('change', () => {
+            updateGrades();
+            syncProgressiveFlow();
+        });
+        gradeSelect.addEventListener('change', () => {
+            updateSections();
+            syncProgressiveFlow();
+        });
+        sectionSelect.addEventListener('change', () => {
+            updateSections();
+            syncProgressiveFlow();
+        });
+        if (yearSelect) {
+            yearSelect.addEventListener('change', syncProgressiveFlow);
+        }
         updateGrades();
+        syncProgressiveFlow();
     }
 
     function populateAcademicHistory(lastMatricula) {
@@ -354,6 +613,7 @@ document.addEventListener('DOMContentLoaded', () => {
             sectionSelect.value = '';
             if (gradeSectionInput) gradeSectionInput.value = '';
             updateGrades();
+            syncProgressiveFlow();
             return;
         }
         gradeSelect.value = '';
@@ -368,7 +628,10 @@ document.addEventListener('DOMContentLoaded', () => {
         );
         const previousGrade = gradeOptions.find((option) => option.value === String(lastMatricula.grado_id));
         const chosenGrade = nextGrade || previousGrade;
-        if (!chosenGrade) return;
+        if (!chosenGrade) {
+            syncProgressiveFlow();
+            return;
+        }
         gradeSelect.value = chosenGrade.value;
         updateSections();
 
@@ -376,5 +639,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const previousSection = visibleSections.find((option) => option.value === String(lastMatricula.seccion_id));
         sectionSelect.value = (previousSection || visibleSections[0])?.value || '';
         updateSections();
+        syncProgressiveFlow();
     }
 });
