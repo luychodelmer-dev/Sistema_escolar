@@ -3,7 +3,8 @@ require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
 
-require_auth(['asistente', 'director', 'hiperadmin']);
+require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
+require_permission('p_estudiantes');
 
 // Opciones de filtros
 $anios = $pdo->query('SELECT id, anio, activo FROM anio ORDER BY anio DESC')->fetchAll();

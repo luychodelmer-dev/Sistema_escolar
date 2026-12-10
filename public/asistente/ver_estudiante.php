@@ -2,8 +2,10 @@
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
+require_once __DIR__ . '/../../app/services/matricula_service.php';
 
 require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
+require_permission('p_estudiantes');
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 $id = filter_var($_GET['id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 if ($id === false) {
@@ -24,48 +26,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'elimi
         if (!$matriculaId) {
             $error = 'Identificador de matrícula no válido.';
         } else {
-            // Verificar que pertenezca al estudiante actual
-            $stmtM = $pdo->prepare("
-                SELECT m.id, m.estudiante_id, a.anio, e.nombres, e.apellido_paterno, e.apellido_materno
-                FROM matricula m
-                JOIN anio a ON a.id = m.anio_id
-                JOIN estudiante e ON e.id = m.estudiante_id
-                WHERE m.id = :id AND m.estudiante_id = :estudiante_id
-            ");
-            $stmtM->execute(['id' => $matriculaId, 'estudiante_id' => $id]);
-            $matriculaData = $stmtM->fetch();
-
-            if (!$matriculaData) {
-                $error = 'La matrícula seleccionada no existe para este estudiante.';
+            $resDel = eliminar_matricula_segura($pdo, (int) $matriculaId, (int) $id);
+            if ($resDel['ok']) {
+                $mensaje = "Matrícula del año {$resDel['anio']} eliminada correctamente.";
             } else {
-                // Comprobar si existen pagos asociados
-                $stmtPagos = $pdo->prepare("SELECT COUNT(*) FROM pago WHERE matricula_id = :id");
-                $stmtPagos->execute(['id' => $matriculaId]);
-                $pagosCount = (int)$stmtPagos->fetchColumn();
-
-                if ($pagosCount > 0) {
-                    $error = "No se puede eliminar la matrícula del año {$matriculaData['anio']} porque tiene {$pagosCount} pago(s) registrado(s). Primero elimine los pagos correspondientes en el módulo de Caja.";
-                } else {
-                    $pdo->beginTransaction();
-                    try {
-                        // Limpiar registros relacionados
-                        $pdo->prepare("DELETE FROM cuenta_pago WHERE matricula_id = :id")->execute(['id' => $matriculaId]);
-                        $pdo->prepare("DELETE FROM calificacion WHERE matricula_id = :id")->execute(['id' => $matriculaId]);
-                        $pdo->prepare("DELETE FROM recuperacion_academica WHERE matricula_id = :id")->execute(['id' => $matriculaId]);
-                        
-                        // Eliminar matrícula
-                        $pdo->prepare("DELETE FROM matricula WHERE id = :id")->execute(['id' => $matriculaId]);
-
-                        $alumnoNom = "{$matriculaData['apellido_paterno']} {$matriculaData['apellido_materno']}, {$matriculaData['nombres']}";
-                        registrar_auditoria('eliminar_matricula', "Eliminó matrícula del año {$matriculaData['anio']} para el estudiante: {$alumnoNom} (ID: {$matriculaData['estudiante_id']}).");
-
-                        $pdo->commit();
-                        $mensaje = "Matrícula del año {$matriculaData['anio']} eliminada correctamente.";
-                    } catch (\Throwable $e) {
-                        $pdo->rollBack();
-                        $error = 'Error al eliminar la matrícula: ' . $e->getMessage();
-                    }
-                }
+                $error = $resDel['error'] ?? 'No se pudo eliminar la matrícula.';
             }
         }
     }
@@ -387,7 +352,8 @@ $h = static fn ($value): string => htmlspecialchars((string) ($value ?? '-'), EN
                                 <td><?= $h($matricula['grado']) ?></td>
                                 <td><span class="badge bg-light text-secondary border fs-6"><?= $h($matricula['seccion']) ?></span></td>
                                 <td>
-                                    <span class="badge <?= $matricula['estado'] === 'Matriculado' ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-light text-secondary border' ?>">
+                                    <?php $estadoMatLow = mb_strtolower((string) ($matricula['estado'] ?? ''), 'UTF-8'); ?>
+                                    <span class="badge <?= in_array($estadoMatLow, ['activa', 'matriculado'], true) ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-light text-secondary border' ?>">
                                         <?= $h($matricula['estado']) ?>
                                     </span>
                                 </td>
@@ -396,6 +362,7 @@ $h = static fn ($value): string => htmlspecialchars((string) ($value ?? '-'), EN
                                         <a href="ficha_matricula.php?id=<?= (int)$matricula['id'] ?>" target="_blank" rel="opener" class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1" style="border-radius: 7px; font-size: 0.82rem;">
                                             <i class="bi bi-printer"></i> Imprimir
                                         </a>
+                                        <?php if (has_permission('p_matricular')): ?>
                                         <form method="POST" class="d-inline m-0" onsubmit="return confirm('¿Estás seguro de que deseas eliminar la matrícula del año <?= $h($matricula['anio']) ?>? Esta acción no se puede deshacer.');">
                                             <input type="hidden" name="action" value="eliminar_matricula">
                                             <input type="hidden" name="matricula_id" value="<?= (int)$matricula['id'] ?>">
@@ -404,6 +371,7 @@ $h = static fn ($value): string => htmlspecialchars((string) ($value ?? '-'), EN
                                                 <i class="bi bi-trash"></i> Eliminar
                                             </button>
                                         </form>
+                                        <?php endif; ?>
                                     </div>
                                 </td>
                             </tr>

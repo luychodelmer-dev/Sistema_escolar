@@ -112,7 +112,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'El DNI debe tener exactamente 8 dígitos numéricos.';
         } elseif ($nombres === '' || $apellidoPaterno === '' || $apellidoMaterno === '') {
             $error = 'Nombres y apellidos son obligatorios.';
-        } elseif (!in_array($estadoAcademico, ['Activo', 'Promovido', 'Repitente', 'Promoción', 'Retirado', 'Trasladado'], true)) {
+        } elseif (!in_array($estadoAcademico, ['Activo', 'Promovido', 'Repitente', 'Promoción', 'Recuperación', 'Retirado', 'Trasladado'], true)) {
             $error = 'Estado académico no válido.';
         } else {
             // Verificar si el DNI ya lo tiene otro estudiante
@@ -145,15 +145,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'id' => $id,
                     ]);
 
-                    // Actualizar aula/matrícula si se proporcionaron datos
+                    // Actualizar aula/matrícula si se proporcionaron datos válidos y habilitados
                     if ($matriculaActual && $nuevoNivelId && $nuevoGradoId && $nuevaSeccionId) {
-                        $gsStmt = $pdo->prepare('SELECT id FROM grado_seccion WHERE grado_id = :grado_id AND seccion_id = :seccion_id');
-                        $gsStmt->execute(['grado_id' => $nuevoGradoId, 'seccion_id' => $nuevaSeccionId]);
+                        $gsStmt = $pdo->prepare(
+                            'SELECT gs.id
+                             FROM grado_seccion gs
+                             JOIN grado g ON g.id = gs.grado_id
+                             JOIN seccion s ON s.id = gs.seccion_id
+                             WHERE gs.grado_id = :grado_id
+                               AND gs.seccion_id = :seccion_id
+                               AND g.nivel_id = :nivel_id
+                               AND gs.activo = TRUE
+                               AND g.activo = TRUE
+                               AND s.activo = TRUE
+                             LIMIT 1'
+                        );
+                        $gsStmt->execute([
+                            'grado_id' => $nuevoGradoId,
+                            'seccion_id' => $nuevaSeccionId,
+                            'nivel_id' => $nuevoNivelId,
+                        ]);
                         $gsId = $gsStmt->fetchColumn();
                         if (!$gsId) {
-                            $insGs = $pdo->prepare('INSERT INTO grado_seccion (grado_id, seccion_id, activo) VALUES (:grado_id, :seccion_id, TRUE) RETURNING id');
-                            $insGs->execute(['grado_id' => $nuevoGradoId, 'seccion_id' => $nuevaSeccionId]);
-                            $gsId = $insGs->fetchColumn();
+                            throw new RuntimeException('La combinación de nivel, grado y sección seleccionada no está habilitada.');
                         }
 
                         $updMat = $pdo->prepare(
@@ -174,12 +188,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     header('Location: estudiantes.php?actualizado=1');
                     exit;
+                } catch (RuntimeException $e) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    $error = $e->getMessage();
                 } catch (PDOException $e) {
                     if ($pdo->inTransaction()) {
                         $pdo->rollBack();
                     }
                     error_log('Error al actualizar estudiante: ' . $e->getMessage());
-                    $error = 'Error en base de datos: ' . $e->getMessage();
+                    $error = 'No se pudieron guardar los cambios del estudiante. Inténtalo nuevamente.';
                 }
             }
         }
@@ -284,6 +303,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 <option value="Promovido" <?= $currEstado === 'Promovido' ? 'selected' : '' ?>>Promovido</option>
                                 <option value="Repitente" <?= $currEstado === 'Repitente' ? 'selected' : '' ?>>Repitente</option>
                                 <option value="Promoción" <?= $currEstado === 'Promoción' ? 'selected' : '' ?>>Promoción</option>
+                                <option value="Recuperación" <?= $currEstado === 'Recuperación' ? 'selected' : '' ?>>Recuperación</option>
                                 <option value="Retirado" <?= $currEstado === 'Retirado' ? 'selected' : '' ?>>Retirado</option>
                                 <option value="Trasladado" <?= $currEstado === 'Trasladado' ? 'selected' : '' ?>>Trasladado</option>
                             </select>

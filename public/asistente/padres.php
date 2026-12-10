@@ -1,15 +1,10 @@
 <?php
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
-// 1. Requerimos la configuración y la autenticación usando TU estructura de carpetas
-require_once '../../config/database.php';
-require_once '../../app/auth.php';
+require_once __DIR__ . '/../../app/bootstrap.php';
+require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
 require_once __DIR__ . '/../../app/pagination.php';
 
-// Validar seguridad (ajusta esto si tu auth.php lo maneja distinto)
+// Validar seguridad y sesión stateless
 require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
 $puedeEditar = has_permission('p_padres');
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));

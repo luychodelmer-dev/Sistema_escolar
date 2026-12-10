@@ -1,16 +1,10 @@
 <?php
-session_start();
-
-// 1. Requerimos la configuración de la base de datos
-require_once '../../config/database.php';
-require_once '../../app/auth.php';
+require_once __DIR__ . '/../../app/bootstrap.php';
+require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
 
-// Validar seguridad básica
-if (!isset($_SESSION['user_id'])) {
-    header("Location: ../login.php");
-    exit;
-}
+// Validar seguridad y permiso granular
+require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
 require_permission('p_padres');
 
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
@@ -76,11 +70,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $mensaje_exito = "¡Apoderado registrado correctamente!";
         } catch (PDOException $e) {
+            error_log('Error al registrar apoderado en nuevo_padre.php: ' . $e->getMessage());
             // Manejo de errores (ej. si el DNI o Tarjeta APAFA ya existe)
             if ($e->getCode() == 23505) { // Código de error de violación de unicidad en PostgreSQL
                 $mensaje_error = "Error: El DNI o el Número de Tarjeta APAFA ya están registrados en el sistema.";
             } else {
-                $mensaje_error = "Error en la base de datos: " . $e->getMessage();
+                $mensaje_error = "No se pudo registrar al apoderado. Inténtalo nuevamente.";
             }
         }
     } else {

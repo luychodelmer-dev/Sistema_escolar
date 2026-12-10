@@ -2,7 +2,8 @@
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 
-require_auth(['asistente', 'director', 'hiperadmin']);
+require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
+require_permission('p_estudiantes');
 
 $matriculaId = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $estudianteId = filter_var($_GET['estudiante_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);

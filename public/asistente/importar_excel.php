@@ -64,24 +64,77 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 try {
                     $parsed = excel_leer_archivo($tmpPath, $ext);
                     $analisis = excel_analizar_importacion($pdo, $criterio, $parsed);
-                    $previewToken = bin2hex(random_bytes(16));
-                    $_SESSION['excel_import_preview'] = [
+                    $previewToken = bin2hex(random_bytes(24));
+
+                    $pdo->exec(<<<'SQL'
+CREATE TABLE IF NOT EXISTS excel_import_tmp (
+    token VARCHAR(64) PRIMARY KEY,
+    usuario_id BIGINT NOT NULL,
+    criterio VARCHAR(40) NOT NULL,
+    archivo VARCHAR(255) NOT NULL,
+    payload JSONB NOT NULL,
+    expira_en TIMESTAMP NOT NULL
+)
+SQL);
+                    $pdo->exec('DELETE FROM excel_import_tmp WHERE expira_en < CURRENT_TIMESTAMP');
+                    $insPreview = $pdo->prepare(
+                        "INSERT INTO excel_import_tmp (token, usuario_id, criterio, archivo, payload, expira_en)
+                         VALUES (:token, :uid, :criterio, :archivo, :payload::jsonb, CURRENT_TIMESTAMP + INTERVAL '30 minutes')"
+                    );
+                    $insPreview->execute([
+                        'token' => $previewToken,
+                        'uid' => (int) ($_SESSION['user_id'] ?? 0),
+                        'criterio' => $criterio,
+                        'archivo' => $originalName,
+                        'payload' => json_encode($analisis, JSON_UNESCAPED_UNICODE),
+                    ]);
+
+                    $preview = [
                         'token' => $previewToken,
                         'criterio' => $criterio,
                         'archivo' => $originalName,
                         'analisis' => $analisis,
                     ];
-                    $preview = $_SESSION['excel_import_preview'];
                 } catch (Throwable $e) {
+                    error_log('Error al analizar Excel: ' . $e->getMessage());
                     $error = $e->getMessage();
                 }
             }
         }
     } elseif ($action === 'confirmar') {
-        $previewToken = (string) ($_POST['preview_token'] ?? '');
-        $stored = $_SESSION['excel_import_preview'] ?? null;
+        $previewToken = trim((string) ($_POST['preview_token'] ?? ''));
+        $stored = null;
+        if (preg_match('/^[a-f0-9]{48}$/', $previewToken)) {
+            try {
+                $stmtPrev = $pdo->prepare(
+                    'SELECT criterio, archivo, payload
+                     FROM excel_import_tmp
+                     WHERE token = :token
+                       AND usuario_id = :uid
+                       AND expira_en > CURRENT_TIMESTAMP
+                     LIMIT 1'
+                );
+                $stmtPrev->execute([
+                    'token' => $previewToken,
+                    'uid' => (int) ($_SESSION['user_id'] ?? 0),
+                ]);
+                $prevRow = $stmtPrev->fetch();
+                if ($prevRow) {
+                    $decodedPayload = json_decode((string) $prevRow['payload'], true);
+                    if (is_array($decodedPayload)) {
+                        $stored = [
+                            'criterio' => $prevRow['criterio'],
+                            'archivo' => $prevRow['archivo'],
+                            'analisis' => $decodedPayload,
+                        ];
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('Error al recuperar preview Excel: ' . $e->getMessage());
+            }
+        }
 
-        if (!$stored || !hash_equals((string) ($stored['token'] ?? ''), $previewToken)) {
+        if (!$stored) {
             $error = 'La vista previa expiró o ya fue procesada. Vuelve a subir el archivo para validar.';
         } elseif (!isset($criteriosPermitidos[$stored['criterio'] ?? ''])) {
             $error = 'No tienes permisos para importar este criterio.';
@@ -89,10 +142,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 $criterio = $stored['criterio'];
                 $importResult = excel_ejecutar_importacion($pdo, $criterio, $stored['analisis']['rows'] ?? []);
-                unset($_SESSION['excel_import_preview']);
+                $pdo->prepare('DELETE FROM excel_import_tmp WHERE token = :token')->execute(['token' => $previewToken]);
                 $mensaje = "Importación completada: {$importResult['importados']} registro(s) guardado(s) y {$importResult['omitidos']} omitido(s).";
             } catch (Throwable $e) {
-                $error = 'No se pudo completar la importación: ' . $e->getMessage();
+                error_log('Error al ejecutar importación Excel: ' . $e->getMessage());
+                $error = 'No se pudo completar la importación. Verifica el archivo e inténtalo nuevamente.';
             }
         }
     }

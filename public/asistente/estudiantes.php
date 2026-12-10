@@ -10,20 +10,15 @@ $puedeCambiarEstado = has_permission('p_estudiantes');
 $puedeGestionarEstudiantes = has_permission('p_estudiantes');
 
 try {
-    $pdo->exec("
-        DO $$
-        BEGIN
-            IF NOT EXISTS (
-                SELECT 1 FROM pg_constraint 
-                WHERE conname = 'estudiante_estado_academico_check' 
-                  AND pg_get_constraintdef(oid) LIKE '%Recuperación%'
-            ) THEN
-                ALTER TABLE estudiante DROP CONSTRAINT IF EXISTS estudiante_estado_academico_check;
-                ALTER TABLE estudiante ADD CONSTRAINT estudiante_estado_academico_check
-                    CHECK (estado_academico IN ('Activo', 'Retirado', 'Trasladado', 'Promoción', 'Promovido', 'Repitente', 'Recuperación'));
-            END IF;
-        END $$;
-    ");
+    $hasRecCheck = $pdo->query(
+        "SELECT 1 FROM pg_constraint
+         WHERE conname = 'estudiante_estado_academico_check'
+           AND pg_get_constraintdef(oid) LIKE '%Recuperación%'"
+    )->fetchColumn();
+    if (!$hasRecCheck) {
+        $pdo->exec('ALTER TABLE estudiante DROP CONSTRAINT IF EXISTS estudiante_estado_academico_check');
+        $pdo->exec("ALTER TABLE estudiante ADD CONSTRAINT estudiante_estado_academico_check CHECK (estado_academico IN ('Activo', 'Retirado', 'Trasladado', 'Promoción', 'Promovido', 'Repitente', 'Recuperación'))");
+    }
 } catch (Throwable) {
 }
 
@@ -120,32 +115,40 @@ $gradoId = $getFilterId('grado');
 $seccionId = $getFilterId('seccion');
 $niveles = $pdo->query('SELECT id, nombre FROM nivel ORDER BY id')->fetchAll();
 
+// Año escolar activo (dinámico)
+$anioActivoRow = $pdo->query('SELECT id, anio FROM anio ORDER BY activo DESC, anio DESC LIMIT 1')->fetch();
+$anioActivoNum = (int) ($anioActivoRow['anio'] ?? date('Y'));
+
 // KPIs & Métricas Generales de Estudiantes
 $totalEstudiantes = (int)$pdo->query("SELECT count(*) FROM estudiante")->fetchColumn();
 $activosEstudiantes = (int)$pdo->query("SELECT count(*) FROM estudiante WHERE estado_academico = 'Activo'")->fetchColumn();
 $inactivosEstudiantes = (int)$pdo->query("SELECT count(*) FROM estudiante WHERE estado_academico IN ('Retirado', 'Trasladado')")->fetchColumn();
-$matriculados2026 = (int)$pdo->query("
-    SELECT count(DISTINCT m.estudiante_id) 
-    FROM matricula m 
-    JOIN anio a ON a.id = m.anio_id 
-    WHERE a.anio = 2026 AND m.estado = 'Activa'
-")->fetchColumn();
+$stmtMatAct = $pdo->prepare("
+    SELECT count(DISTINCT m.estudiante_id)
+    FROM matricula m
+    JOIN anio a ON a.id = m.anio_id
+    WHERE a.anio = :anio AND m.estado = 'Activa'
+");
+$stmtMatAct->execute(['anio' => $anioActivoNum]);
+$matriculadosActivos = (int)$stmtMatAct->fetchColumn();
 
 $pctActivos = $totalEstudiantes > 0 ? round(($activosEstudiantes / $totalEstudiantes) * 100, 1) : 0;
-$pctMatriculados = $totalEstudiantes > 0 ? round(($matriculados2026 / $totalEstudiantes) * 100, 1) : 0;
+$pctMatriculados = $totalEstudiantes > 0 ? round(($matriculadosActivos / $totalEstudiantes) * 100, 1) : 0;
 $pctInactivos = $totalEstudiantes > 0 ? round(($inactivosEstudiantes / $totalEstudiantes) * 100, 1) : 0;
 
 // Distribución por Nivel Educativo
 $porNivel = ['Inicial' => 0, 'Primaria' => 0, 'Secundaria' => 0, 'Sin Asignar' => 0];
-$nivelCounts = $pdo->query("
+$stmtNivelCounts = $pdo->prepare("
     SELECT n.nombre AS nivel, count(DISTINCT m.estudiante_id) AS total
     FROM matricula m
     JOIN nivel n ON n.id = m.nivel_id
     JOIN anio a ON a.id = m.anio_id
     JOIN estudiante e ON e.id = m.estudiante_id
-    WHERE a.anio = 2026 AND m.estado = 'Activa'
+    WHERE a.anio = :anio AND m.estado = 'Activa'
     GROUP BY n.nombre
-")->fetchAll();
+");
+$stmtNivelCounts->execute(['anio' => $anioActivoNum]);
+$nivelCounts = $stmtNivelCounts->fetchAll();
 
 foreach ($nivelCounts as $nc) {
     $nName = mb_strtolower($nc['nivel'], 'UTF-8');
@@ -192,33 +195,41 @@ if ($busqueda !== '') {
     $params['busqueda'] = '%' . $busqueda . '%';
 }
 if ($nivelId !== null) {
-    $conditions[] = 'm.nivel_id = :nivel_id';
+    $conditions[] = 'ultima.nivel_id = :nivel_id';
     $params['nivel_id'] = $nivelId;
 }
 if ($gradoId !== null) {
-    $conditions[] = 'g.id = :grado_id';
+    $conditions[] = 'ultima.grado_id = :grado_id';
     $params['grado_id'] = $gradoId;
 }
 if ($seccionId !== null) {
-    $conditions[] = 's.id = :seccion_id';
+    $conditions[] = 'ultima.seccion_id = :seccion_id';
     $params['seccion_id'] = $seccionId;
 }
 $whereSql = $conditions ? 'WHERE ' . implode(' AND ', $conditions) : '';
 
-$paginaActual = max(1, (int) ($_GET['pagina'] ?? 1));
-$porPagina = obtener_por_pagina();
-
-$countSql = "SELECT count(*) FROM (
-    SELECT DISTINCT ON (al.id) al.id
+$lateralJoinSql = "LEFT JOIN LATERAL (
+    SELECT m.id AS matricula_id, m.nivel_id, gs.grado_id, gs.seccion_id,
+           n.nombre AS nivel, g.nombre AS grado, s.nombre AS seccion,
+           an.anio, m.estado
     FROM matricula m
-    JOIN estudiante al ON al.id = m.estudiante_id
     JOIN nivel n ON n.id = m.nivel_id
     JOIN grado_seccion gs ON gs.id = m.grado_seccion_id
     JOIN grado g ON g.id = gs.grado_id
     JOIN seccion s ON s.id = gs.seccion_id
     JOIN anio an ON an.id = m.anio_id
-    $whereSql
-) sub_count";
+    WHERE m.estudiante_id = al.id
+    ORDER BY an.anio DESC NULLS LAST, m.id DESC
+    LIMIT 1
+) ultima ON TRUE";
+
+$paginaActual = max(1, (int) ($_GET['pagina'] ?? 1));
+$porPagina = obtener_por_pagina();
+
+$countSql = "SELECT count(*)
+    FROM estudiante al
+    $lateralJoinSql
+    $whereSql";
 $stmtCount = $pdo->prepare($countSql);
 $stmtCount->execute($params);
 $totalFiltrados = (int) $stmtCount->fetchColumn();
@@ -229,24 +240,16 @@ if ($paginaActual > $totalPaginas) {
 }
 $offset = ($paginaActual - 1) * $porPagina;
 
-$sql = "SELECT * FROM (
-            SELECT DISTINCT ON (al.id)
-                al.id, al.dni, al.nombres, al.apellido_paterno, al.apellido_materno,
-                al.estado_academico, n.nombre AS nivel, g.nombre AS grado, s.nombre AS seccion,
-                an.anio, m.estado
-            FROM matricula m
-            JOIN estudiante al ON al.id = m.estudiante_id
-            JOIN nivel n ON n.id = m.nivel_id
-            JOIN grado_seccion gs ON gs.id = m.grado_seccion_id
-            JOIN grado g ON g.id = gs.grado_id
-            JOIN seccion s ON s.id = gs.seccion_id
-            JOIN anio an ON an.id = m.anio_id
-            $whereSql
-            ORDER BY al.id, an.anio DESC NULLS LAST, m.id DESC
-        ) sub
-        ORDER BY LOWER(TRIM(sub.apellido_paterno)) ASC,
-                 LOWER(TRIM(COALESCE(sub.apellido_materno, ''))) ASC,
-                 LOWER(TRIM(sub.nombres)) ASC
+$sql = "SELECT al.id, al.dni, al.nombres, al.apellido_paterno, al.apellido_materno,
+               al.estado_academico,
+               ultima.nivel, ultima.grado, ultima.seccion,
+               ultima.anio, ultima.estado
+        FROM estudiante al
+        $lateralJoinSql
+        $whereSql
+        ORDER BY LOWER(TRIM(al.apellido_paterno)) ASC,
+                 LOWER(TRIM(COALESCE(al.apellido_materno, ''))) ASC,
+                 LOWER(TRIM(al.nombres)) ASC
         LIMIT :limite OFFSET :offset";
 $stmt = $pdo->prepare($sql);
 foreach ($params as $k => $v) {
@@ -303,13 +306,18 @@ $renderEstudianteRows = static function (array $rows, int $offset = 0) use ($pue
                     </div>
                 </div>
               </td>';
+        $tieneMatricula = !empty($estudiante['nivel']) && !empty($estudiante['anio']);
         echo '<td>
                 <div class="fw-semibold text-dark d-flex align-items-center gap-1.5" style="font-size: 0.95rem;">
-                    <span class="d-inline-block rounded-circle flex-shrink-0" style="width: 8px; height: 8px; background-color: ' . $dotCol . ';"></span>
-                    <span>' . htmlspecialchars($estudiante['nivel'] . ' ' . $estudiante['grado'] . ' "' . $estudiante['seccion'] . '"') . '</span>
-                </div>
+                    <span class="d-inline-block rounded-circle flex-shrink-0" style="width: 8px; height: 8px; background-color: ' . $dotCol . ';"></span>';
+        if ($tieneMatricula) {
+            echo '<span>' . htmlspecialchars($estudiante['nivel'] . ' ' . $estudiante['grado'] . ' "' . $estudiante['seccion'] . '"') . '</span>';
+        } else {
+            echo '<span class="text-muted fst-italic">Sin matrícula registrada</span>';
+        }
+        echo '</div>
               </td>';
-        echo '<td><span class="badge bg-light text-secondary border px-2 py-1" style="font-size: 0.85rem;"><i class="bi bi-calendar-check me-1"></i>' . htmlspecialchars((string) $estudiante['anio']) . '</span></td>';
+        echo '<td><span class="badge bg-light text-secondary border px-2 py-1" style="font-size: 0.85rem;"><i class="bi bi-calendar-check me-1"></i>' . ($tieneMatricula ? htmlspecialchars((string) $estudiante['anio']) : '-') . '</span></td>';
         
         $estado = $estudiante['estado_academico'];
         if ($estado === 'Activo') {
@@ -350,8 +358,11 @@ $renderEstudianteRows = static function (array $rows, int $offset = 0) use ($pue
                 . '</select><button class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1" type="submit" title="Actualizar estado" style="font-size: 0.88rem;"><i class="bi bi-arrow-repeat"></i></button></form></td>';
         }
         if ($puedeGestionarEstudiantes) {
+            $printBtn = !empty($estudiante['anio'])
+                ? '<a class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1 me-1" style="font-size: 0.88rem; padding: 0.35rem 0.65rem;" href="ficha_matricula.php?estudiante_id=' . (int) $estudiante['id'] . '" target="_blank" rel="opener" title="Imprimir Ficha de Matrícula"><i class="bi bi-printer"></i></a>'
+                : '';
             echo '<td class="text-end text-nowrap">'
-                . '<a class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1 me-1" style="font-size: 0.88rem; padding: 0.35rem 0.65rem;" href="ficha_matricula.php?estudiante_id=' . (int) $estudiante['id'] . '" target="_blank" rel="opener" title="Imprimir Ficha de Matrícula"><i class="bi bi-printer"></i></a>'
+                . $printBtn
                 . '<a class="btn btn-sm btn-outline-info d-inline-flex align-items-center gap-1 me-1" style="font-size: 0.88rem; padding: 0.35rem 0.65rem;" href="ver_estudiante.php?id=' . (int) $estudiante['id'] . '" title="Ver expediente"><i class="bi bi-eye"></i></a>'
                 . '<a class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1 me-1" style="font-size: 0.88rem; padding: 0.35rem 0.65rem;" href="editar_estudiante.php?id=' . (int) $estudiante['id'] . '"><i class="bi bi-pencil-square"></i> Editar</a>'
                 . '<form class="student-delete-form d-inline" method="POST" action="eliminar_estudiante.php" onsubmit="return confirm(\'¿Eliminar este estudiante? Si tiene historial vinculado, no se eliminará.\')">'
@@ -422,7 +433,7 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
             </nav>
             <h1 class="h3 fw-bold mb-1 text-dark d-flex align-items-center gap-2">
                 Directorio de Estudiantes
-                <span class="badge bg-primary-subtle text-primary border border-primary-subtle fs-6 fw-semibold">Padrón 2026</span>
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle fs-6 fw-semibold">Padrón <?= $anioActivoNum ?></span>
             </h1>
             <p class="text-muted mb-0 small">Consulta y administración por matrícula, nivel y sección académica institucional.</p>
         </div>
@@ -496,8 +507,8 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
             <div class="kpi-card h-100 d-flex flex-column justify-content-between">
                 <div class="d-flex align-items-center justify-content-between">
                     <div>
-                        <span class="text-muted text-uppercase fw-semibold" style="font-size: 0.85rem; letter-spacing: 0.03em;">Con Matrícula 2026</span>
-                        <h2 class="display-6 fw-bold text-primary mt-1 mb-0" style="font-size: 1.85rem;"><?= number_format($matriculados2026) ?></h2>
+                        <span class="text-muted text-uppercase fw-semibold" style="font-size: 0.85rem; letter-spacing: 0.03em;">Con Matrícula <?= $anioActivoNum ?></span>
+                        <h2 class="display-6 fw-bold text-primary mt-1 mb-0" style="font-size: 1.85rem;"><?= number_format($matriculadosActivos) ?></h2>
                     </div>
                     <div class="kpi-icon" style="background-color: #f0f9ff; color: #0284c7;">
                         <i class="bi bi-journal-check"></i>

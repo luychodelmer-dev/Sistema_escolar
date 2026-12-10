@@ -887,7 +887,10 @@ function excel_ejecutar_importacion(PDO $pdo, string $criterio, array $analyzedR
                         $stStmt = $pdo->prepare(
                             'INSERT INTO estudiante (dni, nombres, apellido_paterno, apellido_materno)
                              VALUES (:dni, :nombres, :ap, :am)
-                             ON CONFLICT (dni) DO UPDATE SET nombres = EXCLUDED.nombres
+                             ON CONFLICT (dni) DO UPDATE SET
+                                nombres = EXCLUDED.nombres,
+                                apellido_paterno = EXCLUDED.apellido_paterno,
+                                apellido_materno = EXCLUDED.apellido_materno
                              RETURNING id'
                         );
                         $stStmt->execute([

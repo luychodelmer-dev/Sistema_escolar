@@ -3,8 +3,9 @@ require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
 require_once __DIR__ . '/../../app/pagination.php';
+require_once __DIR__ . '/../../app/services/matricula_service.php';
 
-require_auth(['asistente', 'director', 'hiperadmin']);
+require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
 if (isset($_GET['ajax']) && $_GET['ajax'] === 'cargar_estudiante') {
     require_permission('p_matricular');
     header('Content-Type: application/json; charset=utf-8');
@@ -160,16 +161,22 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'buscar_estudiantes') {
     echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
     exit;
 }
-$pdo->exec('ALTER TABLE matricula ADD COLUMN IF NOT EXISTS apoderado_principal_id BIGINT');
-$pdo->exec(<<<'SQL'
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'matricula_apoderado_principal_id_fkey') THEN
-        ALTER TABLE matricula ADD CONSTRAINT matricula_apoderado_principal_id_fkey
-            FOREIGN KEY (apoderado_principal_id) REFERENCES responsable(id) ON DELETE SET NULL;
-    END IF;
-END $$
-SQL);
+try {
+    $hasApodCol = $pdo->query(
+        "SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'matricula' AND column_name = 'apoderado_principal_id'"
+    )->fetchColumn();
+    if (!$hasApodCol) {
+        $pdo->exec('ALTER TABLE matricula ADD COLUMN IF NOT EXISTS apoderado_principal_id BIGINT');
+    }
+    $hasApodFk = $pdo->query(
+        "SELECT 1 FROM pg_constraint WHERE conname = 'matricula_apoderado_principal_id_fkey'"
+    )->fetchColumn();
+    if (!$hasApodFk) {
+        $pdo->exec('ALTER TABLE matricula ADD CONSTRAINT matricula_apoderado_principal_id_fkey FOREIGN KEY (apoderado_principal_id) REFERENCES responsable(id) ON DELETE SET NULL');
+    }
+} catch (Throwable) {
+}
 
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 $error = '';
@@ -210,45 +217,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$matriculaId) {
             $error = 'Identificador de matrícula no válido.';
         } else {
-            $stmtM = $pdo->prepare("
-                SELECT m.id, m.estudiante_id, a.anio, e.nombres, e.apellido_paterno, e.apellido_materno
-                FROM matricula m
-                JOIN anio a ON a.id = m.anio_id
-                JOIN estudiante e ON e.id = m.estudiante_id
-                WHERE m.id = :id
-            ");
-            $stmtM->execute(['id' => $matriculaId]);
-            $matriculaData = $stmtM->fetch();
-
-            if (!$matriculaData) {
-                $error = 'La matrícula seleccionada no existe.';
-            } else {
-                $stmtPagos = $pdo->prepare("SELECT COUNT(*) FROM pago WHERE matricula_id = :id");
-                $stmtPagos->execute(['id' => $matriculaId]);
-                $pagosCount = (int)$stmtPagos->fetchColumn();
-
-                if ($pagosCount > 0) {
-                    $error = "No se puede eliminar la matrícula del año {$matriculaData['anio']} porque tiene {$pagosCount} pago(s) registrado(s). Primero elimine los pagos correspondientes en el módulo de Caja.";
-                } else {
-                    $pdo->beginTransaction();
-                    try {
-                        $pdo->prepare("DELETE FROM cuenta_pago WHERE matricula_id = :id")->execute(['id' => $matriculaId]);
-                        $pdo->prepare("DELETE FROM calificacion WHERE matricula_id = :id")->execute(['id' => $matriculaId]);
-                        $pdo->prepare("DELETE FROM recuperacion_academica WHERE matricula_id = :id")->execute(['id' => $matriculaId]);
-                        $pdo->prepare("DELETE FROM matricula WHERE id = :id")->execute(['id' => $matriculaId]);
-
-                        $alumnoNom = "{$matriculaData['apellido_paterno']} {$matriculaData['apellido_materno']}, {$matriculaData['nombres']}";
-                        registrar_auditoria('eliminar_matricula', "Eliminó matrícula del año {$matriculaData['anio']} para el estudiante: {$alumnoNom} (ID: {$matriculaData['estudiante_id']}).");
-
-                        $pdo->commit();
-                        header('Location: matriculas.php?eliminado=1');
-                        exit;
-                    } catch (\Throwable $e) {
-                        $pdo->rollBack();
-                        $error = 'Error al eliminar la matrícula: ' . $e->getMessage();
-                    }
-                }
+            $resDel = eliminar_matricula_segura($pdo, (int) $matriculaId);
+            if ($resDel['ok']) {
+                header('Location: matriculas.php?eliminado=1');
+                exit;
             }
+            $error = $resDel['error'] ?? 'No se pudo eliminar la matrícula.';
         }
     } else {
         $estudianteIdRaw = trim($_POST['estudiante_id'] ?? '');
@@ -397,9 +371,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('El grado o la sección no están habilitados.');
             }
 
+            if (!$estudianteExistente) {
+                $dupDniStmt = $pdo->prepare('SELECT id, nombres, apellido_paterno, apellido_materno FROM estudiante WHERE dni = :dni LIMIT 1');
+                $dupDniStmt->execute(['dni' => $datos['dni']]);
+                $prevEst = $dupDniStmt->fetch();
+                if ($prevEst) {
+                    throw new RuntimeException("Ya existe un estudiante registrado con el DNI {$datos['dni']} ({$prevEst['apellido_paterno']} {$prevEst['apellido_materno']}, {$prevEst['nombres']}). Cambia a «Estudiante Existente» y búscalo para matricularlo.");
+                }
+            }
+
+            $checkTargetId = $estudianteExistente ? (int) $estudianteExistente['id'] : null;
+            if ($checkTargetId !== null) {
+                $dupMatStmt = $pdo->prepare('SELECT 1 FROM matricula WHERE estudiante_id = :eid AND anio_id = :aid LIMIT 1');
+                $dupMatStmt->execute(['eid' => $checkTargetId, 'aid' => $yearId]);
+                if ($dupMatStmt->fetchColumn()) {
+                    throw new RuntimeException("Ese estudiante ya tiene una matrícula registrada para el año {$datos['anio']}.");
+                }
+            }
+
             $pdo->beginTransaction();
             if ($estudianteExistente) {
                 $studentId = (int) $estudianteExistente['id'];
+                $pdo->prepare(
+                    "UPDATE estudiante
+                     SET estado_academico = 'Activo', actualizado_en = CURRENT_TIMESTAMP
+                     WHERE id = :id AND estado_academico IN ('Promovido', 'Repitente', 'Recuperación', 'Retirado', 'Trasladado')"
+                )->execute(['id' => $studentId]);
             } else {
                 $studentStmt = $pdo->prepare('INSERT INTO estudiante (dni, nombres, apellido_paterno, apellido_materno) VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno) RETURNING id');
                 $studentStmt->execute([
@@ -424,7 +421,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($datos[$contact['dni']] === '') {
                     continue;
                 }
-                $responsibleStmt = $pdo->prepare('INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, celular) VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :celular) ON CONFLICT (dni) DO UPDATE SET nombres = EXCLUDED.nombres, apellido_paterno = EXCLUDED.apellido_paterno, apellido_materno = EXCLUDED.apellido_materno, celular = EXCLUDED.celular RETURNING id');
+                $responsibleStmt = $pdo->prepare(
+                    "INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, celular)
+                     VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :celular)
+                     ON CONFLICT (dni) DO UPDATE SET
+                        nombres = EXCLUDED.nombres,
+                        apellido_paterno = EXCLUDED.apellido_paterno,
+                        apellido_materno = COALESCE(NULLIF(EXCLUDED.apellido_materno, ''), responsable.apellido_materno),
+                        celular = COALESCE(NULLIF(EXCLUDED.celular, ''), responsable.celular)
+                     RETURNING id"
+                );
                 $responsibleStmt->execute(['dni' => $datos[$contact['dni']], 'nombres' => $datos[$contact['nombres']], 'apellido_paterno' => $datos[$contact['apellido_paterno']], 'apellido_materno' => $datos[$contact['apellido_materno']], 'celular' => $datos[$contact['celular']]]);
                 $responsibleId = $responsibleStmt->fetchColumn();
                 $esPrincipal = $contact['tipo'] === $primaryType;
@@ -455,12 +461,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            $stmt = $pdo->prepare('INSERT INTO matricula (estudiante_id, anio_id, nivel_id, grado_seccion_id, apoderado_principal_id) VALUES (:estudiante_id, :anio_id, :nivel_id, :grado_seccion_id, :apoderado_principal_id)');
-            $stmt->execute(['estudiante_id' => $studentId, 'anio_id' => $yearId, 'nivel_id' => $academic['nivel_id'], 'grado_seccion_id' => $academic['id'], 'apoderado_principal_id' => $primaryResponsibleId]);
+            $stmt = $pdo->prepare('INSERT INTO matricula (estudiante_id, anio_id, nivel_id, grado_seccion_id, apoderado_principal_id, es_estudiante_nuevo, registrado_por) VALUES (:estudiante_id, :anio_id, :nivel_id, :grado_seccion_id, :apoderado_principal_id, :es_nuevo, :registrado_por)');
+            $stmt->bindValue(':estudiante_id', (int) $studentId, PDO::PARAM_INT);
+            $stmt->bindValue(':anio_id', (int) $yearId, PDO::PARAM_INT);
+            $stmt->bindValue(':nivel_id', (int) $academic['nivel_id'], PDO::PARAM_INT);
+            $stmt->bindValue(':grado_seccion_id', (int) $academic['id'], PDO::PARAM_INT);
+            $stmt->bindValue(':apoderado_principal_id', (int) $primaryResponsibleId, PDO::PARAM_INT);
+            $stmt->bindValue(':es_nuevo', !$estudianteExistente, PDO::PARAM_BOOL);
+            $regUserId = $_SESSION['user_id'] ?? null;
+            $stmt->bindValue(':registrado_por', $regUserId !== null ? (int) $regUserId : null, $regUserId !== null ? PDO::PARAM_INT : PDO::PARAM_NULL);
+            $stmt->execute();
             $pdo->commit();
             registrar_auditoria('crear_matricula', 'Registró matrícula para DNI ' . $datos['dni'] . ' del año ' . $datos['anio'] . '.');
             header('Location: matriculas.php?guardado=1');
             exit;
+        } catch (RuntimeException $exception) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $error = $exception->getMessage();
         } catch (Throwable $exception) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -469,7 +488,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             error_log('Error al guardar matrícula: ' . $detail);
             $error = str_contains(strtolower($detail), 'duplicate key') || $exception->getCode() === '23505'
                 ? 'Ese estudiante ya tiene una matrícula registrada para ese año.'
-                : 'No se pudo guardar la matrícula. Detalle: ' . $detail;
+                : 'No se pudo guardar la matrícula. Verifica los datos e inténtalo nuevamente.';
         }
     }
     }
@@ -576,7 +595,7 @@ $stmt->bindValue(':limite', $porPagina, PDO::PARAM_INT);
 $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
 $stmt->execute();
 $matriculas = $stmt->fetchAll();
-$renderMatriculaRows = static function (array $rows, int $offset = 0) use ($csrfToken): void {
+$renderMatriculaRows = static function (array $rows, int $offset = 0) use ($csrfToken, $puedeMatricular): void {
     if (!$rows) {
         echo '<tr><td colspan="8" class="text-center py-5">
             <div class="py-4">
@@ -632,16 +651,18 @@ $renderMatriculaRows = static function (array $rows, int $offset = 0) use ($csrf
                     </a>
                     <a href="ver_estudiante.php?id=' . (int)$matricula['estudiante_id'] . '" class="btn btn-sm btn-light border text-secondary" title="Ver perfil del estudiante" style="border-radius: 7px; padding: 0.25rem 0.45rem; font-size: 0.82rem;">
                         <i class="bi bi-eye"></i>
-                    </a>
-                    <form method="POST" class="d-inline m-0" onsubmit="return confirm(\'¿Estás seguro de que deseas eliminar la matrícula del año ' . htmlspecialchars((string) $matricula['anio'], ENT_QUOTES) . ' de este estudiante?\');">
+                    </a>';
+        if ($puedeMatricular) {
+            echo '<form method="POST" class="d-inline m-0" onsubmit="return confirm(\'¿Estás seguro de que deseas eliminar la matrícula del año ' . htmlspecialchars((string) $matricula['anio'], ENT_QUOTES) . ' de este estudiante?\');">
                         <input type="hidden" name="action" value="eliminar_matricula">
                         <input type="hidden" name="matricula_id" value="' . (int)$matricula['id'] . '">
                         <input type="hidden" name="csrf_token" value="' . htmlspecialchars($csrfToken, ENT_QUOTES) . '">
                         <button type="submit" class="btn btn-sm btn-outline-danger d-inline-flex align-items-center gap-1" title="Eliminar matrícula de este año" style="border-radius: 7px; padding: 0.25rem 0.45rem; font-size: 0.82rem;">
                             <i class="bi bi-trash"></i>
                         </button>
-                    </form>
-                </div>
+                    </form>';
+        }
+        echo '</div>
               </td></tr>';
     }
 };

@@ -5,6 +5,21 @@
  */
 
 /**
+ * Neutraliza prefijos de fórmula en exportaciones Excel/CSV para prevenir Formula Injection.
+ */
+function excel_safe_cell(mixed $value): string
+{
+    $text = (string) ($value ?? '');
+    if ($text === '') {
+        return '';
+    }
+    if (preg_match('/^[=+\-@\t\r]/', $text) === 1 && !is_numeric($text)) {
+        return "'" . $text;
+    }
+    return $text;
+}
+
+/**
  * Limpia caracteres de control inválidos en XML 1.0 y escapa entidades XML.
  */
 function excel_xml_escape(string $value): string
@@ -226,7 +241,7 @@ function excel_construir_xlsx(array $sheets): string
                 if (!$isTextCol && (is_int($val) || is_float($val))) {
                     $xml .= '<c r="' . $ref . '" s="' . $style . '"><v>' . $val . '</v></c>';
                 } else {
-                    $sIdx = $addSharedString((string) $val);
+                    $sIdx = $addSharedString(excel_safe_cell($val));
                     $xml .= '<c r="' . $ref . '" t="s" s="' . $style . '"><v>' . $sIdx . '</v></c>';
                 }
             }
@@ -375,10 +390,10 @@ function excel_descargar_libro(array $sheets, string $filenameBase): void
     $out = fopen('php://output', 'wb');
     fwrite($out, "\xEF\xBB\xBF");
     if (!empty($firstSheet['headers'])) {
-        fputcsv($out, $firstSheet['headers'], ';');
+        fputcsv($out, array_map('excel_safe_cell', $firstSheet['headers']), ';');
     }
     foreach ($firstSheet['rows'] ?? [] as $row) {
-        fputcsv($out, $row, ';');
+        fputcsv($out, array_map('excel_safe_cell', $row), ';');
     }
     fclose($out);
     exit;

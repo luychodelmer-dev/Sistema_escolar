@@ -3,6 +3,7 @@ require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 
 require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
+require_any_permission(['p_cobrar', 'p_padres', 'p_estudiantes', 'p_matricular']);
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 

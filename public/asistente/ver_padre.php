@@ -4,7 +4,14 @@ require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
 
 require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
-$pdo->exec('ALTER TABLE pago ADD COLUMN IF NOT EXISTS responsable_id BIGINT REFERENCES responsable(id) ON DELETE SET NULL');
+require_any_permission(['p_padres', 'p_estudiantes', 'p_matricular', 'p_cobrar']);
+try {
+    $hasPagoResp = $pdo->query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'pago' AND column_name = 'responsable_id'")->fetchColumn();
+    if (!$hasPagoResp) {
+        $pdo->exec('ALTER TABLE pago ADD COLUMN IF NOT EXISTS responsable_id BIGINT REFERENCES responsable(id) ON DELETE SET NULL');
+    }
+} catch (Throwable) {
+}
 
 $id = filter_var($_GET['id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 if ($id === false) {
