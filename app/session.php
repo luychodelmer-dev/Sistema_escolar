@@ -40,15 +40,34 @@ function init_app_session(?PDO $pdo = null): void
  */
 function get_session_secret(): string
 {
-    $envSecret = $_ENV['DATABASE_URL'] 
-        ?? $_SERVER['DATABASE_URL'] 
-        ?? getenv('DATABASE_URL') 
-        ?? $_ENV['SISTEMA_ESCOLAR_DB_PASSWORD'] 
-        ?? $_SERVER['SISTEMA_ESCOLAR_DB_PASSWORD'] 
-        ?? getenv('SISTEMA_ESCOLAR_DB_PASSWORD') 
-        ?? 'colegio_divino_maestro_sec_2026_x89a';
+    $candidates = [
+        $_ENV['APP_SECRET'] ?? null,
+        $_SERVER['APP_SECRET'] ?? null,
+        getenv('APP_SECRET') ?: null,
+        $_ENV['DATABASE_URL'] ?? null,
+        $_SERVER['DATABASE_URL'] ?? null,
+        getenv('DATABASE_URL') ?: null,
+        $_ENV['SISTEMA_ESCOLAR_DB_PASSWORD'] ?? null,
+        $_SERVER['SISTEMA_ESCOLAR_DB_PASSWORD'] ?? null,
+        getenv('SISTEMA_ESCOLAR_DB_PASSWORD') ?: null,
+    ];
 
-    return hash('sha256', $envSecret . SESSION_SECRET_SALT);
+    foreach ($candidates as $secretValue) {
+        if (is_string($secretValue) && trim($secretValue) !== '') {
+            return hash('sha256', trim($secretValue) . SESSION_SECRET_SALT);
+        }
+    }
+
+    $localConfigFile = __DIR__ . '/../config/database.local.php';
+    if (is_file($localConfigFile)) {
+        $fileHash = hash_file('sha256', $localConfigFile);
+        if ($fileHash !== false) {
+            return hash('sha256', $fileHash . SESSION_SECRET_SALT);
+        }
+    }
+
+    error_log('Advertencia de seguridad: APP_SECRET y DATABASE_URL no están configurados; se usa clave de respaldo.');
+    return hash('sha256', __FILE__ . SESSION_SECRET_SALT);
 }
 
 /**

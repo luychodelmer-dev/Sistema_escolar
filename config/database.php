@@ -101,10 +101,14 @@ try {
         $pdo = new PDO($dsn, $username, $fallbackPassword, $pdoOptions);
     }
 } catch (PDOException $exception) {
+    error_log("Error de conexión PostgreSQL (host={$host}, db={$dbname}): " . $exception->getMessage());
     http_response_code(500);
-    $maskedHost = htmlspecialchars($host);
-    $maskedUser = htmlspecialchars($username);
-    $maskedDb   = htmlspecialchars($dbname);
-    $errorMsg   = htmlspecialchars($exception->getMessage());
-    exit("No se pudo conectar con la base de datos.<br><small style='color:#666;'>Detalle: {$errorMsg} (Host intentado: {$maskedHost}, Base de datos: {$maskedDb}, Usuario: {$maskedUser})</small>");
+    if (getenv('APP_DEBUG') === '1') {
+        $maskedHost = htmlspecialchars($host);
+        $maskedUser = htmlspecialchars($username);
+        $maskedDb   = htmlspecialchars($dbname);
+        $errorMsg   = htmlspecialchars($exception->getMessage());
+        exit("No se pudo conectar con la base de datos.<br><small style='color:#666;'>Detalle: {$errorMsg} (Host intentado: {$maskedHost}, Base de datos: {$maskedDb}, Usuario: {$maskedUser})</small>");
+    }
+    exit('No se pudo conectar con la base de datos en este momento. Inténtalo nuevamente o contacta al administrador.');
 }
