@@ -28,18 +28,20 @@ $studentsStmt = $pdo->prepare('
            matricula.anio, matricula.nivel, matricula.grado, matricula.seccion
     FROM estudiante_responsable er
     JOIN estudiante e ON e.id = er.estudiante_id
-    LEFT JOIN LATERAL (
-        SELECT an.anio, n.nombre AS nivel, g.nombre AS grado, s.nombre AS seccion
+    LEFT JOIN (
+        SELECT m.estudiante_id, an.anio, n.nombre AS nivel, g.nombre AS grado, s.nombre AS seccion
         FROM matricula m
+        JOIN (
+            SELECT estudiante_id, MAX(id) AS max_mid
+            FROM matricula
+            GROUP BY estudiante_id
+        ) lm ON lm.max_mid = m.id
         LEFT JOIN anio an ON an.id = m.anio_id
         LEFT JOIN nivel n ON n.id = m.nivel_id
         LEFT JOIN grado_seccion gs ON gs.id = m.grado_seccion_id
         LEFT JOIN grado g ON g.id = gs.grado_id
         LEFT JOIN seccion s ON s.id = gs.seccion_id
-        WHERE m.estudiante_id = e.id
-        ORDER BY an.anio DESC NULLS LAST, m.id DESC
-        LIMIT 1
-    ) matricula ON TRUE
+    ) matricula ON matricula.estudiante_id = e.id
     WHERE er.responsable_id = :id
     ORDER BY e.apellido_paterno, e.apellido_materno, e.nombres
 ');

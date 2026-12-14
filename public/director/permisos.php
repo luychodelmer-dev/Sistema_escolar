@@ -9,34 +9,7 @@ require_once __DIR__ . '/../../app/services/google_oauth_service.php';
 require_director();
 asegurar_esquema_google_usuario($pdo);
 
-// Asegurar existencia de columnas modulo, icono y orden en la tabla permisos
-try {
-    $hasModulo = $pdo->query("
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_schema = 'public' AND table_name = 'permisos' AND column_name = 'modulo'
-    ")->fetchColumn();
-
-    if (!$hasModulo) {
-        $pdo->exec("ALTER TABLE permisos ADD COLUMN IF NOT EXISTS modulo VARCHAR(50) DEFAULT 'general'");
-        $pdo->exec("ALTER TABLE permisos ADD COLUMN IF NOT EXISTS icono VARCHAR(50) DEFAULT 'bi-shield-check'");
-        $pdo->exec("ALTER TABLE permisos ADD COLUMN IF NOT EXISTS orden INT DEFAULT 10");
-
-        $pdo->exec("
-            UPDATE permisos SET modulo = 'estudiantes', icono = 'bi-person-badge', orden = 1 WHERE codigo = 'p_estudiantes';
-            UPDATE permisos SET modulo = 'estudiantes', icono = 'bi-people', orden = 2 WHERE codigo = 'p_padres';
-            UPDATE permisos SET modulo = 'estudiantes', icono = 'bi-person-gear', orden = 3 WHERE codigo = 'p_editar';
-            UPDATE permisos SET modulo = 'matriculas', icono = 'bi-journal-check', orden = 4 WHERE codigo = 'p_matricular';
-            UPDATE permisos SET modulo = 'matriculas', icono = 'bi-calendar3-range', orden = 5 WHERE codigo = 'p_cursos_periodos';
-            UPDATE permisos SET modulo = 'calificaciones', icono = 'bi-card-checklist', orden = 6 WHERE codigo = 'p_calificar';
-            UPDATE permisos SET modulo = 'calificaciones', icono = 'bi-award', orden = 7 WHERE codigo = 'p_cierre_academico';
-            UPDATE permisos SET modulo = 'pagos', icono = 'bi-cash-coin', orden = 8 WHERE codigo = 'p_cobrar';
-            UPDATE permisos SET modulo = 'pagos', icono = 'bi-file-earmark-spreadsheet', orden = 9 WHERE codigo = 'p_reportes_caja';
-            UPDATE permisos SET modulo = 'auditoria', icono = 'bi-shield-shaded', orden = 10 WHERE codigo = 'p_auditoria';
-        ");
-    }
-} catch (Throwable $e) {
-    error_log('Verificación de columnas permisos: ' . $e->getMessage());
-}
+// Esquema de permisos ya definido en database/schema_mysql.sql
 
 $moduloPorCodigo = [
     'p_estudiantes' => ['modulo' => 'estudiantes', 'icono' => 'bi-person-badge', 'orden' => 1],
@@ -182,7 +155,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('Ese número de teléfono ya está vinculado a otra cuenta.');
                 }
                 $stmt = $pdo->prepare(
-                    "INSERT INTO usuario (nombres, correo, telefono, password_hash, rol) VALUES (:nombres, :correo, :telefono, :password_hash, :rol) RETURNING id"
+                    "INSERT INTO usuario (nombres, correo, telefono, password_hash, rol) VALUES (:nombres, :correo, :telefono, :password_hash, :rol)"
                 );
                 $stmt->execute([
                     'nombres' => $nombres,
@@ -191,7 +164,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'password_hash' => password_hash($password, PASSWORD_DEFAULT),
                     'rol' => $rolNuevo,
                 ]);
-                $usuarioId = (int) $stmt->fetchColumn();
+                $usuarioId = (int) $pdo->lastInsertId();
                 if ($rolNuevo === 'asistente') {
                     $syncPermisos($usuarioId);
                 }
@@ -408,12 +381,12 @@ $solicitudesPendientes = [];
 try {
     $solicitudesPendientes = $pdo->query(
         "SELECT s.id, s.usuario_id, s.codigo, s.ip_solicitud, s.creado_en, s.expira_en,
-                GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (s.expira_en - CURRENT_TIMESTAMP)) / 60))::int AS min_restantes,
+                GREATEST(0, TIMESTAMPDIFF(MINUTE, NOW(), s.expira_en)) AS min_restantes,
                 u.nombres, u.correo, u.telefono, u.rol
          FROM solicitud_reseteo_password s
          JOIN usuario u ON u.id = s.usuario_id
          WHERE s.estado = 'pendiente'
-           AND s.expira_en > CURRENT_TIMESTAMP
+           AND s.expira_en > NOW()
            AND COALESCE(s.canal, 'direccion') = 'direccion'
            AND u.rol IN ('asistente', 'director', 'hiperadmin')
          ORDER BY s.creado_en DESC"
@@ -426,13 +399,13 @@ $verifTelefonosPendientes = [];
 try {
     $verifTelefonosPendientes = $pdo->query(
         "SELECT v.id, v.usuario_id, v.destino, v.codigo, v.creado_en,
-                GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (v.expira_en - CURRENT_TIMESTAMP)) / 60))::int AS min_restantes,
+                GREATEST(0, TIMESTAMPDIFF(MINUTE, NOW(), v.expira_en)) AS min_restantes,
                 u.nombres, u.correo
          FROM verificacion_contacto v
          JOIN usuario u ON u.id = v.usuario_id
          WHERE v.tipo = 'telefono'
            AND v.estado = 'pendiente'
-           AND v.expira_en > CURRENT_TIMESTAMP
+           AND v.expira_en > NOW()
          ORDER BY v.creado_en DESC"
     )->fetchAll();
 } catch (Throwable) {

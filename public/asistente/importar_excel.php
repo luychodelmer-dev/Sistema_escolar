@@ -68,18 +68,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     $pdo->exec(<<<'SQL'
 CREATE TABLE IF NOT EXISTS excel_import_tmp (
-    token VARCHAR(64) PRIMARY KEY,
-    usuario_id BIGINT NOT NULL,
+    token VARCHAR(64) NOT NULL PRIMARY KEY,
+    usuario_id BIGINT UNSIGNED NOT NULL,
     criterio VARCHAR(40) NOT NULL,
     archivo VARCHAR(255) NOT NULL,
-    payload JSONB NOT NULL,
-    expira_en TIMESTAMP NOT NULL
-)
+    payload LONGTEXT NOT NULL,
+    expira_en DATETIME NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 SQL);
-                    $pdo->exec('DELETE FROM excel_import_tmp WHERE expira_en < CURRENT_TIMESTAMP');
+                    $pdo->exec('DELETE FROM excel_import_tmp WHERE expira_en < NOW()');
                     $insPreview = $pdo->prepare(
                         "INSERT INTO excel_import_tmp (token, usuario_id, criterio, archivo, payload, expira_en)
-                         VALUES (:token, :uid, :criterio, :archivo, :payload::jsonb, CURRENT_TIMESTAMP + INTERVAL '30 minutes')"
+                         VALUES (:token, :uid, :criterio, :archivo, :payload, DATE_ADD(NOW(), INTERVAL 30 MINUTE))"
                     );
                     $insPreview->execute([
                         'token' => $previewToken,

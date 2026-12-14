@@ -9,16 +9,7 @@
  */
 function asegurar_esquema_calificaciones(PDO $pdo): void
 {
-    try {
-        $pdo->exec(
-            'ALTER TABLE calificacion ADD COLUMN IF NOT EXISTS actualizado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
-             ALTER TABLE calificacion DROP CONSTRAINT IF EXISTS calificacion_nota_check;
-             ALTER TABLE calificacion ALTER COLUMN nota TYPE VARCHAR(10) USING nota::text;
-             ALTER TABLE calificacion ADD CONSTRAINT calificacion_nota_check CHECK (nota IN (\'AD\', \'A\', \'B\', \'C\'));'
-        );
-    } catch (Throwable) {
-        // Estructura ya actualizada
-    }
+    // Esquema ya definido en database/schema_mysql.sql
 }
 
 /**
@@ -40,7 +31,7 @@ function manejar_ajax_calificaciones(PDO $pdo): void
             echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
         } else {
             $stmt = $pdo->query('
-                SELECT g.id, (n.nombre || \' - \' || g.nombre) AS nombre 
+                SELECT g.id, CONCAT(n.nombre, \' - \', g.nombre) AS nombre 
                 FROM grado g 
                 JOIN nivel n ON n.id = g.nivel_id 
                 WHERE g.activo = TRUE 
@@ -85,7 +76,7 @@ function manejar_ajax_calificaciones(PDO $pdo): void
         $cStmt = $pdo->prepare(
             'SELECT id, nombre, grado 
              FROM curso 
-             WHERE activo = TRUE AND (grado ILIKE :s1 OR grado ILIKE :s2) 
+             WHERE activo = TRUE AND (grado LIKE :s1 OR grado LIKE :s2) 
              ORDER BY nombre'
         );
         $cStmt->execute(['s1' => $search1, 's2' => $search2]);
@@ -243,8 +234,7 @@ function procesar_post_calificaciones(PDO $pdo, array $post, ?int $cursoId, ?int
         $upsertNota = $pdo->prepare(
             'INSERT INTO calificacion (matricula_id, curso_id, periodo_id, nota)
              VALUES (:matricula_id, :curso_id, :periodo_id, :nota)
-             ON CONFLICT (matricula_id, curso_id, periodo_id)
-             DO UPDATE SET nota = EXCLUDED.nota, actualizado_en = CURRENT_TIMESTAMP'
+             ON DUPLICATE KEY UPDATE nota = VALUES(nota), actualizado_en = CURRENT_TIMESTAMP'
         );
         foreach ($notasValidadas as $mId => $nota) {
             $upsertNota->execute([

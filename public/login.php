@@ -45,8 +45,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt = $pdo->prepare(
                     "SELECT * FROM usuario
                      WHERE telefono = :tel
-                        OR REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '', 'g') = :tel
-                        OR RIGHT(REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '', 'g'), 9) = :tel
+                        OR REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '') = :tel
+                        OR RIGHT(REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', ''), 9) = :tel
                      LIMIT 1"
                 );
                 $stmt->execute(['tel' => $telNorm]);

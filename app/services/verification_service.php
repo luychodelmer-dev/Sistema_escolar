@@ -73,7 +73,7 @@ function solicitar_verificacion_contacto(PDO $pdo, array $usuario, string $tipo)
     $recent = $pdo->prepare(
         "SELECT id FROM verificacion_contacto
          WHERE usuario_id = :uid AND tipo = :tipo AND estado = 'pendiente'
-           AND creado_en > CURRENT_TIMESTAMP - INTERVAL '60 seconds'
+           AND creado_en > DATE_SUB(NOW(), INTERVAL 60 SECOND)
          LIMIT 1"
     );
     $recent->execute(['uid' => $uid, 'tipo' => $tipo]);
@@ -96,8 +96,7 @@ function solicitar_verificacion_contacto(PDO $pdo, array $usuario, string $tipo)
 
     $ins = $pdo->prepare(
         "INSERT INTO verificacion_contacto (usuario_id, tipo, destino, codigo, token, canal, estado, expira_en)
-         VALUES (:uid, :tipo, :destino, :codigo, :token, :canal, 'pendiente', CURRENT_TIMESTAMP + INTERVAL '15 minutes')
-         RETURNING id"
+         VALUES (:uid, :tipo, :destino, :codigo, :token, :canal, 'pendiente', DATE_ADD(NOW(), INTERVAL 15 MINUTE))"
     );
     $ins->execute([
         'uid'     => $uid,
@@ -107,7 +106,7 @@ function solicitar_verificacion_contacto(PDO $pdo, array $usuario, string $tipo)
         'token'   => $token,
         'canal'   => $canal,
     ]);
-    $verifId = (int) $ins->fetchColumn();
+    $verifId = (int) $pdo->lastInsertId();
 
     if ($tipo === 'correo') {
         if (!is_email_service_configured()) {

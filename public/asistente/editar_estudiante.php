@@ -34,7 +34,7 @@ $stmtMatricula = $pdo->prepare(
      LEFT JOIN grado g ON g.id = gs.grado_id
      LEFT JOIN seccion s ON s.id = gs.seccion_id
      WHERE m.estudiante_id = :id
-     ORDER BY a.anio DESC NULLS LAST, m.id DESC
+     ORDER BY a.anio IS NULL, a.anio DESC, m.id DESC
      LIMIT 1"
 );
 $stmtMatricula->execute(['id' => $id]);

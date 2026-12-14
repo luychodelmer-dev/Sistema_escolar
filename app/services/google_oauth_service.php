@@ -12,19 +12,7 @@ require_once __DIR__ . '/mail_service.php';
  */
 function asegurar_esquema_google_usuario(PDO $pdo): void
 {
-    asegurar_columna_telefono_usuario($pdo);
-    try {
-        $pdo->exec(<<<'SQL'
-ALTER TABLE usuario ADD COLUMN IF NOT EXISTS google_sub VARCHAR(64);
-ALTER TABLE usuario ADD COLUMN IF NOT EXISTS google_email VARCHAR(150);
-ALTER TABLE usuario ADD COLUMN IF NOT EXISTS google_vinculado_en TIMESTAMP;
-CREATE UNIQUE INDEX IF NOT EXISTS usuario_google_sub_unique
-    ON usuario (google_sub)
-    WHERE google_sub IS NOT NULL AND google_sub <> '';
-SQL);
-    } catch (Throwable) {
-        // Estructura ya actualizada
-    }
+    // Esquema ya definido en database/schema_mysql.sql
 }
 
 /**

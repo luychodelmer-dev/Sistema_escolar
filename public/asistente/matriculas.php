@@ -19,110 +19,65 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'cargar_estudiante') {
     }
 
     try {
-        $stmt = $pdo->prepare(
-            "SELECT e.id, e.dni, e.nombres, e.apellido_paterno, e.apellido_materno,
-                    familia.padre_id, familia.padre_dni, familia.padre_nombres,
-                    familia.padre_apellido_paterno, familia.padre_apellido_materno,
-                    familia.padre_celular, familia.padre_es_apoderado,
-                    familia.madre_id, familia.madre_dni, familia.madre_nombres,
-                    familia.madre_apellido_paterno, familia.madre_apellido_materno,
-                    familia.madre_celular, familia.madre_es_apoderado,
-                    familia.emergencia_id, familia.emergencia_dni, familia.emergencia_nombres,
-                    familia.emergencia_apellido_paterno, familia.emergencia_apellido_materno,
-                    familia.emergencia_parentesco, familia.emergencia_celular,
-                    familia.emergencia_es_apoderado,
-                    ultima.nivel_id, ultima.grado_id, ultima.grado_numero, ultima.seccion_id,
-                    ultima.apoderado_principal_id
-             FROM estudiante e
-             LEFT JOIN LATERAL (
-                 SELECT m.apoderado_principal_id, COALESCE(m.nivel_id, g.nivel_id) AS nivel_id,
-                        gs.grado_id, g.numero AS grado_numero, gs.seccion_id
-                 FROM matricula m
-                 LEFT JOIN anio a ON a.id = m.anio_id
-                 LEFT JOIN grado_seccion gs ON gs.id = m.grado_seccion_id
-                 LEFT JOIN grado g ON g.id = gs.grado_id
-                 WHERE m.estudiante_id = e.id
-                 ORDER BY a.anio DESC NULLS LAST, m.id DESC
-                 LIMIT 1
-             ) ultima ON TRUE
-             LEFT JOIN LATERAL (
-                 SELECT
-                     padre.id AS padre_id, padre.dni AS padre_dni, padre.nombres AS padre_nombres,
-                     padre.apellido_paterno AS padre_apellido_paterno,
-                     padre.apellido_materno AS padre_apellido_materno, padre.celular AS padre_celular,
-                     padre.es_apoderado AS padre_es_apoderado,
-                     madre.id AS madre_id, madre.dni AS madre_dni, madre.nombres AS madre_nombres,
-                     madre.apellido_paterno AS madre_apellido_paterno,
-                     madre.apellido_materno AS madre_apellido_materno, madre.celular AS madre_celular,
-                     madre.es_apoderado AS madre_es_apoderado,
-                     emergencia.id AS emergencia_id, emergencia.dni AS emergencia_dni,
-                     emergencia.nombres AS emergencia_nombres,
-                     emergencia.apellido_paterno AS emergencia_apellido_paterno,
-                     emergencia.apellido_materno AS emergencia_apellido_materno,
-                     emergencia.parentesco AS emergencia_parentesco,
-                     emergencia.celular AS emergencia_celular,
-                     emergencia.es_apoderado AS emergencia_es_apoderado
-                 FROM (SELECT 1) base
-                 LEFT JOIN LATERAL (
-                     SELECT r.id, r.dni, r.nombres, r.apellido_paterno, r.apellido_materno,
-                            r.celular, er.es_apoderado
-                     FROM estudiante_responsable er
-                     JOIN responsable r ON r.id = er.responsable_id
-                     WHERE er.estudiante_id = e.id AND er.tipo = 'padre'
-                     ORDER BY (r.id = ultima.apoderado_principal_id) DESC, er.es_apoderado DESC, er.id
-                     LIMIT 1
-                 ) padre ON TRUE
-                 LEFT JOIN LATERAL (
-                     SELECT r.id, r.dni, r.nombres, r.apellido_paterno, r.apellido_materno,
-                            r.celular, er.es_apoderado
-                     FROM estudiante_responsable er
-                     JOIN responsable r ON r.id = er.responsable_id
-                     WHERE er.estudiante_id = e.id AND er.tipo = 'madre'
-                     ORDER BY (r.id = ultima.apoderado_principal_id) DESC, er.es_apoderado DESC, er.id
-                     LIMIT 1
-                 ) madre ON TRUE
-                 LEFT JOIN LATERAL (
-                     SELECT r.id, r.dni, r.nombres, r.apellido_paterno, r.apellido_materno,
-                            er.parentesco, r.celular, er.es_apoderado
-                     FROM estudiante_responsable er
-                     JOIN responsable r ON r.id = er.responsable_id
-                     WHERE er.estudiante_id = e.id AND er.tipo IN ('emergencia', 'otro')
-                     ORDER BY (r.id = ultima.apoderado_principal_id) DESC, er.es_apoderado DESC, er.id
-                     LIMIT 1
-                 ) emergencia ON TRUE
-             ) familia ON TRUE
-             WHERE e.id = :id"
-        );
+        $stmt = $pdo->prepare('SELECT id, dni, nombres, apellido_paterno, apellido_materno FROM estudiante WHERE id = :id LIMIT 1');
         $stmt->execute(['id' => $id]);
-        $row = $stmt->fetch();
-        if (!$row) {
+        $student = $stmt->fetch();
+        if (!$student) {
             http_response_code(404);
             echo json_encode(['error' => 'No se encontró el estudiante.']);
             exit;
         }
 
-        $student = array_intersect_key($row, array_flip(['id', 'dni', 'nombres', 'apellido_paterno', 'apellido_materno']));
-        $family = [];
-        foreach (['padre', 'madre', 'emergencia'] as $type) {
-            $contact = [];
-            foreach (['id', 'dni', 'nombres', 'apellido_paterno', 'apellido_materno', 'celular', 'parentesco', 'es_apoderado'] as $field) {
-                $key = $type . '_' . $field;
-                if (array_key_exists($key, $row)) {
-                    $contact[$field] = $row[$key];
-                }
+        $lastMatStmt = $pdo->prepare(
+            'SELECT m.apoderado_principal_id, COALESCE(m.nivel_id, g.nivel_id) AS nivel_id,
+                    gs.grado_id, g.numero AS grado_numero, gs.seccion_id
+             FROM matricula m
+             LEFT JOIN anio a ON a.id = m.anio_id
+             LEFT JOIN grado_seccion gs ON gs.id = m.grado_seccion_id
+             LEFT JOIN grado g ON g.id = gs.grado_id
+             WHERE m.estudiante_id = :id
+             ORDER BY a.anio IS NULL, a.anio DESC, m.id DESC
+             LIMIT 1'
+        );
+        $lastMatStmt->execute(['id' => $id]);
+        $lastMat = $lastMatStmt->fetch() ?: [];
+        $apoderadoPrincipalId = $lastMat['apoderado_principal_id'] ?? null;
+
+        $famStmt = $pdo->prepare(
+            "SELECT er.tipo, er.parentesco, er.es_apoderado,
+                    r.id, r.dni, r.nombres, r.apellido_paterno, r.apellido_materno, r.celular
+             FROM estudiante_responsable er
+             JOIN responsable r ON r.id = er.responsable_id
+             WHERE er.estudiante_id = :id
+             ORDER BY (r.id = :apod_id) DESC, er.es_apoderado DESC, er.id ASC"
+        );
+        $famStmt->execute(['id' => $id, 'apod_id' => (int) ($apoderadoPrincipalId ?? 0)]);
+        $family = ['padre' => null, 'madre' => null, 'emergencia' => null];
+        foreach ($famStmt->fetchAll() as $resp) {
+            $slot = $resp['tipo'] === 'padre' ? 'padre' : ($resp['tipo'] === 'madre' ? 'madre' : 'emergencia');
+            if ($family[$slot] === null) {
+                $family[$slot] = [
+                    'id' => $resp['id'],
+                    'dni' => $resp['dni'],
+                    'nombres' => $resp['nombres'],
+                    'apellido_paterno' => $resp['apellido_paterno'],
+                    'apellido_materno' => $resp['apellido_materno'],
+                    'celular' => $resp['celular'],
+                    'parentesco' => $resp['parentesco'],
+                    'es_apoderado' => (bool) $resp['es_apoderado'],
+                ];
             }
-            $family[$type] = $contact['id'] === null ? null : $contact;
         }
 
         echo json_encode([
             'student' => $student,
             'family' => $family,
             'last_matricula' => [
-                'nivel_id' => $row['nivel_id'],
-                'grado_id' => $row['grado_id'],
-                'grado_numero' => $row['grado_numero'],
-                'seccion_id' => $row['seccion_id'],
-                'apoderado_principal_id' => $row['apoderado_principal_id'],
+                'nivel_id' => $lastMat['nivel_id'] ?? null,
+                'grado_id' => $lastMat['grado_id'] ?? null,
+                'grado_numero' => $lastMat['grado_numero'] ?? null,
+                'seccion_id' => $lastMat['seccion_id'] ?? null,
+                'apoderado_principal_id' => $apoderadoPrincipalId,
             ],
         ], JSON_UNESCAPED_UNICODE);
     } catch (Throwable $exception) {
@@ -146,13 +101,13 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'buscar_estudiantes') {
          FROM estudiante
          LEFT JOIN estudiante_responsable er ON er.estudiante_id = estudiante.id
          LEFT JOIN responsable r ON r.id = er.responsable_id
-         WHERE estudiante.dni ILIKE :term
-            OR CONCAT_WS(\' \', estudiante.nombres, estudiante.apellido_paterno, estudiante.apellido_materno) ILIKE :term
-            OR CONCAT_WS(\' \', estudiante.apellido_paterno, estudiante.apellido_materno, estudiante.nombres) ILIKE :term
+         WHERE estudiante.dni LIKE :term
+            OR CONCAT_WS(\' \', estudiante.nombres, estudiante.apellido_paterno, estudiante.apellido_materno) LIKE :term
+            OR CONCAT_WS(\' \', estudiante.apellido_paterno, estudiante.apellido_materno, estudiante.nombres) LIKE :term
             OR (r.id IS NOT NULL AND (
-                r.dni ILIKE :term
-                OR CONCAT_WS(\' \', r.nombres, r.apellido_paterno, r.apellido_materno) ILIKE :term
-                OR CONCAT_WS(\' \', r.apellido_paterno, r.apellido_materno, r.nombres) ILIKE :term
+                r.dni LIKE :term
+                OR CONCAT_WS(\' \', r.nombres, r.apellido_paterno, r.apellido_materno) LIKE :term
+                OR CONCAT_WS(\' \', r.apellido_paterno, r.apellido_materno, r.nombres) LIKE :term
             ))
          ORDER BY estudiante.apellido_paterno, estudiante.nombres
          LIMIT 15'
@@ -160,22 +115,6 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'buscar_estudiantes') {
     $stmt->execute(['term' => '%' . $termino . '%']);
     echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
     exit;
-}
-try {
-    $hasApodCol = $pdo->query(
-        "SELECT 1 FROM information_schema.columns
-         WHERE table_schema = 'public' AND table_name = 'matricula' AND column_name = 'apoderado_principal_id'"
-    )->fetchColumn();
-    if (!$hasApodCol) {
-        $pdo->exec('ALTER TABLE matricula ADD COLUMN IF NOT EXISTS apoderado_principal_id BIGINT');
-    }
-    $hasApodFk = $pdo->query(
-        "SELECT 1 FROM pg_constraint WHERE conname = 'matricula_apoderado_principal_id_fkey'"
-    )->fetchColumn();
-    if (!$hasApodFk) {
-        $pdo->exec('ALTER TABLE matricula ADD CONSTRAINT matricula_apoderado_principal_id_fkey FOREIGN KEY (apoderado_principal_id) REFERENCES responsable(id) ON DELETE SET NULL');
-    }
-} catch (Throwable) {
 }
 
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
@@ -398,18 +337,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      WHERE id = :id AND estado_academico IN ('Promovido', 'Repitente', 'Recuperación', 'Retirado', 'Trasladado')"
                 )->execute(['id' => $studentId]);
             } else {
-                $studentStmt = $pdo->prepare('INSERT INTO estudiante (dni, nombres, apellido_paterno, apellido_materno) VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno) RETURNING id');
+                $studentStmt = $pdo->prepare('INSERT INTO estudiante (dni, nombres, apellido_paterno, apellido_materno) VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno)');
                 $studentStmt->execute([
                     'dni' => $datos['dni'],
                     'nombres' => $datos['nombres'],
                     'apellido_paterno' => $datos['apellido_paterno'],
                     'apellido_materno' => $datos['apellido_materno'],
                 ]);
-                $studentId = $studentStmt->fetchColumn();
+                $studentId = (int) $pdo->lastInsertId();
             }
             $primaryResponsibleId = null;
             $clearPrimaryStmt = $pdo->prepare(
-                'UPDATE estudiante_responsable SET es_apoderado = FALSE WHERE estudiante_id = :estudiante_id'
+                'UPDATE estudiante_responsable SET es_apoderado = 0 WHERE estudiante_id = :estudiante_id'
             );
             $clearPrimaryStmt->execute(['estudiante_id' => $studentId]);
 
@@ -424,18 +363,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $responsibleStmt = $pdo->prepare(
                     "INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, celular)
                      VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :celular)
-                     ON CONFLICT (dni) DO UPDATE SET
-                        nombres = EXCLUDED.nombres,
-                        apellido_paterno = EXCLUDED.apellido_paterno,
-                        apellido_materno = COALESCE(NULLIF(EXCLUDED.apellido_materno, ''), responsable.apellido_materno),
-                        celular = COALESCE(NULLIF(EXCLUDED.celular, ''), responsable.celular)
-                     RETURNING id"
+                     ON DUPLICATE KEY UPDATE
+                        id = LAST_INSERT_ID(id),
+                        nombres = VALUES(nombres),
+                        apellido_paterno = VALUES(apellido_paterno),
+                        apellido_materno = COALESCE(NULLIF(VALUES(apellido_materno), ''), apellido_materno),
+                        celular = COALESCE(NULLIF(VALUES(celular), ''), celular)"
                 );
                 $responsibleStmt->execute(['dni' => $datos[$contact['dni']], 'nombres' => $datos[$contact['nombres']], 'apellido_paterno' => $datos[$contact['apellido_paterno']], 'apellido_materno' => $datos[$contact['apellido_materno']], 'celular' => $datos[$contact['celular']]]);
-                $responsibleId = $responsibleStmt->fetchColumn();
+                $responsibleId = (int) $pdo->lastInsertId();
                 $esPrincipal = $contact['tipo'] === $primaryType;
-                $linkStmt = $pdo->prepare('INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo, es_apoderado) VALUES (:estudiante_id, :responsable_id, :parentesco, :tipo, :es_apoderado) ON CONFLICT (estudiante_id, responsable_id) DO UPDATE SET parentesco = EXCLUDED.parentesco, tipo = EXCLUDED.tipo, es_apoderado = EXCLUDED.es_apoderado');
-                $linkStmt->execute(['estudiante_id' => $studentId, 'responsable_id' => $responsibleId, 'parentesco' => mb_strtoupper($contact['parentesco'] ?: 'Contacto de emergencia', 'UTF-8'), 'tipo' => $contact['tipo'], 'es_apoderado' => $esPrincipal]);
+                $linkStmt = $pdo->prepare(
+                    'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo, es_apoderado)
+                     VALUES (:estudiante_id, :responsable_id, :parentesco, :tipo, :es_apoderado)
+                     ON DUPLICATE KEY UPDATE
+                        parentesco = VALUES(parentesco),
+                        tipo = VALUES(tipo),
+                        es_apoderado = VALUES(es_apoderado)'
+                );
+                $linkStmt->execute(['estudiante_id' => $studentId, 'responsable_id' => $responsibleId, 'parentesco' => mb_strtoupper($contact['parentesco'] ?: 'Contacto de emergencia', 'UTF-8'), 'tipo' => $contact['tipo'], 'es_apoderado' => $esPrincipal ? 1 : 0]);
                 if ($esPrincipal) {
                     $primaryResponsibleId = $responsibleId;
                 }
@@ -486,7 +432,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $detail = trim($exception->getMessage());
             error_log('Error al guardar matrícula: ' . $detail);
-            $error = str_contains(strtolower($detail), 'duplicate key') || $exception->getCode() === '23505'
+            $error = str_contains(strtolower($detail), 'duplicate entry') || $exception->getCode() === '23000'
                 ? 'Ese estudiante ya tiene una matrícula registrada para ese año.'
                 : 'No se pudo guardar la matrícula. Verifica los datos e inténtalo nuevamente.';
         }
@@ -515,35 +461,35 @@ $conditions = [];
 $params = [];
 if ($busqueda !== '') {
     $conditions[] = "(
-        al.nombres ILIKE :busqueda 
-        OR al.apellido_paterno ILIKE :busqueda 
-        OR al.apellido_materno ILIKE :busqueda 
-        OR al.dni ILIKE :busqueda
-        OR CONCAT_WS(' ', al.nombres, al.apellido_paterno, al.apellido_materno) ILIKE :busqueda
-        OR CONCAT_WS(' ', al.apellido_paterno, al.apellido_materno, al.nombres) ILIKE :busqueda
+        al.nombres LIKE :busqueda 
+        OR al.apellido_paterno LIKE :busqueda 
+        OR al.apellido_materno LIKE :busqueda 
+        OR al.dni LIKE :busqueda
+        OR CONCAT_WS(' ', al.nombres, al.apellido_paterno, al.apellido_materno) LIKE :busqueda
+        OR CONCAT_WS(' ', al.apellido_paterno, al.apellido_materno, al.nombres) LIKE :busqueda
         OR EXISTS (
             SELECT 1 FROM estudiante_responsable er
             JOIN responsable r ON r.id = er.responsable_id
             WHERE er.estudiante_id = al.id
               AND (
-                  r.dni ILIKE :busqueda
-                  OR r.nombres ILIKE :busqueda
-                  OR r.apellido_paterno ILIKE :busqueda
-                  OR r.apellido_materno ILIKE :busqueda
-                  OR CONCAT_WS(' ', r.nombres, r.apellido_paterno, r.apellido_materno) ILIKE :busqueda
-                  OR CONCAT_WS(' ', r.apellido_paterno, r.apellido_materno, r.nombres) ILIKE :busqueda
+                  r.dni LIKE :busqueda
+                  OR r.nombres LIKE :busqueda
+                  OR r.apellido_paterno LIKE :busqueda
+                  OR r.apellido_materno LIKE :busqueda
+                  OR CONCAT_WS(' ', r.nombres, r.apellido_paterno, r.apellido_materno) LIKE :busqueda
+                  OR CONCAT_WS(' ', r.apellido_paterno, r.apellido_materno, r.nombres) LIKE :busqueda
               )
         )
         OR EXISTS (
             SELECT 1 FROM responsable r
             WHERE r.id = m.apoderado_principal_id
               AND (
-                  r.dni ILIKE :busqueda
-                  OR r.nombres ILIKE :busqueda
-                  OR r.apellido_paterno ILIKE :busqueda
-                  OR r.apellido_materno ILIKE :busqueda
-                  OR CONCAT_WS(' ', r.nombres, r.apellido_paterno, r.apellido_materno) ILIKE :busqueda
-                  OR CONCAT_WS(' ', r.apellido_paterno, r.apellido_materno, r.nombres) ILIKE :busqueda
+                  r.dni LIKE :busqueda
+                  OR r.nombres LIKE :busqueda
+                  OR r.apellido_paterno LIKE :busqueda
+                  OR r.apellido_materno LIKE :busqueda
+                  OR CONCAT_WS(' ', r.nombres, r.apellido_paterno, r.apellido_materno) LIKE :busqueda
+                  OR CONCAT_WS(' ', r.apellido_paterno, r.apellido_materno, r.nombres) LIKE :busqueda
               )
         )
     )";

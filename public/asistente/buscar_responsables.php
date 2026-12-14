@@ -18,7 +18,7 @@ $stmt = $pdo->prepare(
     "SELECT id, dni,
             CONCAT_WS(' ', nombres, apellido_paterno, apellido_materno) AS nombre
      FROM responsable
-     WHERE CONCAT_WS(' ', nombres, apellido_paterno, apellido_materno, dni) ILIKE :term
+     WHERE CONCAT_WS(' ', nombres, apellido_paterno, apellido_materno, dni) LIKE :term
      ORDER BY LOWER(TRIM(apellido_paterno)) ASC, LOWER(TRIM(COALESCE(apellido_materno, ''))) ASC, LOWER(TRIM(nombres)) ASC
      LIMIT 10"
 );

@@ -215,12 +215,12 @@ try {
         $stmt = $pdo->prepare(
             'INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, celular, celular_actual)
              VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :celular, :celular_actual)
-             ON CONFLICT (dni) DO UPDATE
-             SET nombres = EXCLUDED.nombres, apellido_paterno = EXCLUDED.apellido_paterno,
-                 apellido_materno = EXCLUDED.apellido_materno, celular = EXCLUDED.celular,
-                 celular_actual = EXCLUDED.celular_actual, actualizado_en = CURRENT_TIMESTAMP,
-                 updated_at = CURRENT_TIMESTAMP
-             RETURNING id'
+             ON DUPLICATE KEY UPDATE
+                 id = LAST_INSERT_ID(id),
+                 nombres = VALUES(nombres), apellido_paterno = VALUES(apellido_paterno),
+                 apellido_materno = VALUES(apellido_materno), celular = VALUES(celular),
+                 celular_actual = VALUES(celular_actual), actualizado_en = CURRENT_TIMESTAMP,
+                 updated_at = CURRENT_TIMESTAMP'
         );
         $stmt->execute([
             'dni' => $contact['dni'], 'nombres' => $contact['nombres'],
@@ -229,7 +229,7 @@ try {
             'celular' => $contact['celular'] !== '' ? $contact['celular'] : null,
             'celular_actual' => $contact['celular'] !== '' ? $contact['celular'] : null,
         ]);
-        $responsableId = (int) $stmt->fetchColumn();
+        $responsableId = (int) $pdo->lastInsertId();
         $stmt = $pdo->prepare(
             'SELECT tipo FROM estudiante_responsable
              WHERE estudiante_id = :student_id AND responsable_id = :responsable_id'
@@ -242,8 +242,8 @@ try {
         $stmt = $pdo->prepare(
             'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo)
              VALUES (:student_id, :responsable_id, :parentesco, :tipo)
-             ON CONFLICT (estudiante_id, responsable_id) DO UPDATE
-             SET parentesco = EXCLUDED.parentesco, actualizado_en = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP'
+             ON DUPLICATE KEY UPDATE
+                 parentesco = VALUES(parentesco), actualizado_en = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP'
         );
         $stmt->execute([
             'student_id' => $studentId, 'responsable_id' => $responsableId,
@@ -308,12 +308,12 @@ try {
         $stmt = $pdo->prepare(
             'INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, celular, celular_actual)
              VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :celular, :celular_actual)
-             ON CONFLICT (dni) DO UPDATE
-             SET nombres = EXCLUDED.nombres, apellido_paterno = EXCLUDED.apellido_paterno,
-                 apellido_materno = EXCLUDED.apellido_materno, celular = EXCLUDED.celular,
-                 celular_actual = EXCLUDED.celular_actual, actualizado_en = CURRENT_TIMESTAMP,
-                 updated_at = CURRENT_TIMESTAMP
-             RETURNING id'
+             ON DUPLICATE KEY UPDATE
+                 id = LAST_INSERT_ID(id),
+                 nombres = VALUES(nombres), apellido_paterno = VALUES(apellido_paterno),
+                 apellido_materno = VALUES(apellido_materno), celular = VALUES(celular),
+                 celular_actual = VALUES(celular_actual), actualizado_en = CURRENT_TIMESTAMP,
+                 updated_at = CURRENT_TIMESTAMP'
         );
         $stmt->execute([
             'dni' => $emergencyDni,
@@ -323,7 +323,7 @@ try {
             'celular' => $emergencyCelular !== '' ? $emergencyCelular : null,
             'celular_actual' => $emergencyCelular !== '' ? $emergencyCelular : null,
         ]);
-        $newEmergencyId = (int) $stmt->fetchColumn();
+        $newEmergencyId = (int) $pdo->lastInsertId();
         $stmt = $pdo->prepare(
             'SELECT tipo FROM estudiante_responsable
              WHERE estudiante_id = :estudiante_id AND responsable_id = :responsable_id'
@@ -336,8 +336,8 @@ try {
         $stmt = $pdo->prepare(
             "INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo)
              VALUES (:estudiante_id, :responsable_id, :parentesco, 'emergencia')
-             ON CONFLICT (estudiante_id, responsable_id) DO UPDATE
-             SET parentesco = EXCLUDED.parentesco, tipo = 'emergencia', actualizado_en = CURRENT_TIMESTAMP,
+             ON DUPLICATE KEY UPDATE
+                 parentesco = VALUES(parentesco), tipo = 'emergencia', actualizado_en = CURRENT_TIMESTAMP,
                  updated_at = CURRENT_TIMESTAMP"
         );
         $stmt->execute([
@@ -357,7 +357,7 @@ try {
     }
     error_log('Error al editar apoderado: ' . $exception->getMessage());
     http_response_code(400);
-    exit($exception->getCode() === '23505'
+    exit($exception->getCode() === '23000'
         ? 'El DNI ya está registrado para otra persona.'
         : 'No se pudieron guardar los cambios del apoderado y su contacto de emergencia.');
 } catch (Throwable $exception) {

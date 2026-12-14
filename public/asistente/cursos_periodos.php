@@ -292,13 +292,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Obtener o insertar la sección en la tabla general de secciones
                 $sStmt = $pdo->prepare('
                     INSERT INTO seccion (nombre, activo) 
-                    VALUES (:nombre, TRUE) 
-                    ON CONFLICT (nombre) 
-                    DO UPDATE SET activo = TRUE 
-                    RETURNING id
+                    VALUES (:nombre, 1) 
+                    ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), activo = 1
                 ');
                 $sStmt->execute(['nombre' => $seccionNombre]);
-                $seccionId = $sStmt->fetchColumn();
+                $seccionId = (int) $pdo->lastInsertId();
                 if (!$seccionId) {
                     $sGet = $pdo->prepare('SELECT id FROM seccion WHERE nombre = :nombre');
                     $sGet->execute(['nombre' => $seccionNombre]);
@@ -308,9 +306,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Vincular la sección al grado específico
                 $gsStmt = $pdo->prepare('
                     INSERT INTO grado_seccion (grado_id, seccion_id, activo) 
-                    VALUES (:grado_id, :seccion_id, TRUE) 
-                    ON CONFLICT (grado_id, seccion_id) 
-                    DO UPDATE SET activo = TRUE
+                    VALUES (:grado_id, :seccion_id, 1) 
+                    ON DUPLICATE KEY UPDATE activo = 1
                 ');
                 $gsStmt->execute(['grado_id' => $gradoId, 'seccion_id' => $seccionId]);
 

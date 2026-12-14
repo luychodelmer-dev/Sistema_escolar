@@ -59,22 +59,22 @@ if ($filtroEstado === 'pagados') {
 
 if ($busqueda !== '') {
     $sql .= " AND (
-        CONCAT_WS(' ', e.dni, e.nombres, e.apellido_paterno, e.apellido_materno) ILIKE :busq
-        OR CONCAT_WS(' ', e.apellido_paterno, e.apellido_materno, e.nombres) ILIKE :busq
+        CONCAT_WS(' ', e.dni, e.nombres, e.apellido_paterno, e.apellido_materno) LIKE :busq
+        OR CONCAT_WS(' ', e.apellido_paterno, e.apellido_materno, e.nombres) LIKE :busq
         OR (r.id IS NOT NULL AND (
-            CONCAT_WS(' ', r.dni, r.nombres, r.apellido_paterno, r.apellido_materno) ILIKE :busq
-            OR CONCAT_WS(' ', r.apellido_paterno, r.apellido_materno, r.nombres) ILIKE :busq
+            CONCAT_WS(' ', r.dni, r.nombres, r.apellido_paterno, r.apellido_materno) LIKE :busq
+            OR CONCAT_WS(' ', r.apellido_paterno, r.apellido_materno, r.nombres) LIKE :busq
         ))
-        OR p.entregado_por ILIKE :busq
-        OR p.responsable ILIKE :busq
-        OR p.nro_recibo ILIKE :busq
+        OR p.entregado_por LIKE :busq
+        OR p.responsable LIKE :busq
+        OR p.nro_recibo LIKE :busq
         OR EXISTS (
             SELECT 1 FROM estudiante_responsable er
             JOIN responsable er_r ON er_r.id = er.responsable_id
             WHERE er.estudiante_id = e.id
               AND (
-                  CONCAT_WS(' ', er_r.dni, er_r.nombres, er_r.apellido_paterno, er_r.apellido_materno) ILIKE :busq
-                  OR CONCAT_WS(' ', er_r.apellido_paterno, er_r.apellido_materno, er_r.nombres) ILIKE :busq
+                  CONCAT_WS(' ', er_r.dni, er_r.nombres, er_r.apellido_paterno, er_r.apellido_materno) LIKE :busq
+                  OR CONCAT_WS(' ', er_r.apellido_paterno, er_r.apellido_materno, er_r.nombres) LIKE :busq
               )
         )
     )";

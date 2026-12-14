@@ -67,7 +67,7 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    if ((string) $exception->getCode() === '23503') {
+    if ((string) $exception->getCode() === '23000' || (int) ($exception->errorInfo[1] ?? 0) === 1451) {
         http_response_code(409);
         echo json_encode([
             'error' => 'No se puede eliminar: el estudiante tiene pagos, matrículas o notas vinculadas. Elimine ese historial primero.',

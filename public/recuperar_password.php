@@ -6,31 +6,8 @@ require_once __DIR__ . '/../app/services/google_oauth_service.php';
 
 $publicPath = defined('PUBLIC_PATH') ? PUBLIC_PATH : '';
 
-// Asegurar estructura de tabla de solicitudes, teléfono y vinculación Google
+// Estructura de solicitud_reseteo_password y usuario definida en database/schema_mysql.sql
 asegurar_esquema_google_usuario($pdo);
-try {
-    $pdo->exec(<<<SQL
-    CREATE TABLE IF NOT EXISTS solicitud_reseteo_password (
-        id BIGSERIAL PRIMARY KEY,
-        usuario_id BIGINT NOT NULL REFERENCES usuario(id) ON DELETE CASCADE,
-        codigo VARCHAR(10) NOT NULL,
-        token VARCHAR(64) NOT NULL UNIQUE,
-        estado VARCHAR(20) NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'aprobada', 'completada', 'rechazada')),
-        canal VARCHAR(20) NOT NULL DEFAULT 'direccion',
-        intentos_fallidos INT NOT NULL DEFAULT 0,
-        ip_solicitud VARCHAR(45),
-        creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        expira_en TIMESTAMP NOT NULL,
-        completado_en TIMESTAMP
-    );
-    ALTER TABLE solicitud_reseteo_password ADD COLUMN IF NOT EXISTS canal VARCHAR(20) NOT NULL DEFAULT 'direccion';
-    ALTER TABLE solicitud_reseteo_password ADD COLUMN IF NOT EXISTS intentos_fallidos INT NOT NULL DEFAULT 0;
-    CREATE INDEX IF NOT EXISTS idx_solicitud_reseteo_codigo ON solicitud_reseteo_password(codigo);
-    CREATE INDEX IF NOT EXISTS idx_solicitud_reseteo_token ON solicitud_reseteo_password(token);
-SQL);
-} catch (Throwable) {
-    // Estructura ya actualizada
-}
 
 if (empty($_SESSION['csrf_reset_token'])) {
     $_SESSION['csrf_reset_token'] = bin2hex(random_bytes(32));
@@ -148,8 +125,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 google_sub, google_email
                          FROM usuario
                          WHERE telefono = :tel
-                            OR REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '', 'g') = :tel
-                            OR RIGHT(REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '', 'g'), 9) = :tel
+                            OR REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '') = :tel
+                            OR RIGHT(REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', ''), 9) = :tel
                          LIMIT 1"
                     );
                     $stmt->execute(['tel' => $telNorm]);
@@ -240,7 +217,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     "SELECT id FROM solicitud_reseteo_password
                      WHERE usuario_id = :uid
                        AND estado = 'pendiente'
-                       AND creado_en > CURRENT_TIMESTAMP - INTERVAL '60 seconds'
+                       AND creado_en > DATE_SUB(NOW(), INTERVAL 60 SECOND)
                      LIMIT 1"
                 );
                 $recentStmt->execute(['uid' => $usuario['id']]);
@@ -262,8 +239,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                         $insertStmt = $pdo->prepare(
                             "INSERT INTO solicitud_reseteo_password (usuario_id, codigo, token, canal, intentos_fallidos, expira_en, ip_solicitud)
-                             VALUES (:usuario_id, :codigo, :token, 'telefono', 0, CURRENT_TIMESTAMP + INTERVAL '{$minutosExpiracion} minutes', :ip_solicitud)
-                             RETURNING id"
+                             VALUES (:usuario_id, :codigo, :token, 'telefono', 0, DATE_ADD(NOW(), INTERVAL {$minutosExpiracion} MINUTE), :ip_solicitud)"
                         );
                         $insertStmt->execute([
                             'usuario_id'   => $usuario['id'],
@@ -271,7 +247,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             'token'        => $token,
                             'ip_solicitud' => $ip,
                         ]);
-                        $reqId = (int) $insertStmt->fetchColumn();
+                        $reqId = (int) $pdo->lastInsertId();
 
                         if ($smsServiceReady) {
                             $sendResult = send_phone_verification_code($telRegistrado, (string) $usuario['nombres'], $codigo, 'recuperación de contraseña');
@@ -305,7 +281,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                         $insertStmt = $pdo->prepare(
                             "INSERT INTO solicitud_reseteo_password (usuario_id, codigo, token, canal, intentos_fallidos, expira_en, ip_solicitud)
-                             VALUES (:usuario_id, :codigo, :token, 'direccion', 0, CURRENT_TIMESTAMP + INTERVAL '{$minutosExpiracion} minutes', :ip_solicitud)"
+                             VALUES (:usuario_id, :codigo, :token, 'direccion', 0, DATE_ADD(NOW(), INTERVAL {$minutosExpiracion} MINUTE), :ip_solicitud)"
                         );
                         $insertStmt->execute([
                             'usuario_id'   => $usuario['id'],

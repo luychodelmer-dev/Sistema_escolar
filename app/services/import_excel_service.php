@@ -274,14 +274,14 @@ function excel_descargar_plantilla(PDO $pdo, string $criterio, array $filtros): 
             }
         } elseif ($criterio === 'estudiantes') {
             $sql = "
-                SELECT DISTINCT ON (e.id)
-                       e.dni, e.nombres, e.apellido_paterno, e.apellido_materno, e.fecha_nacimiento, e.estado_academico
+                SELECT DISTINCT
+                       e.id, e.dni, e.nombres, e.apellido_paterno, e.apellido_materno, e.fecha_nacimiento, e.estado_academico
                 FROM estudiante e
                 LEFT JOIN matricula m ON m.estudiante_id = e.id
                 LEFT JOIN anio a ON a.id = m.anio_id
                 LEFT JOIN grado_seccion gs ON gs.id = m.grado_seccion_id
                 $whereSql
-                ORDER BY e.id, a.anio DESC NULLS LAST, m.id DESC
+                ORDER BY e.apellido_paterno, e.apellido_materno, e.nombres
             ";
             $stmt = $pdo->prepare($sql);
             $stmt->execute($params);
@@ -800,16 +800,23 @@ function excel_analizar_importacion(PDO $pdo, string $criterio, array $parsed): 
                 $entry['mensaje'] = 'Fecha de pago inválida (usa YYYY-MM-DD o DD/MM/YYYY).';
             } else {
                 $matStmt = $pdo->prepare(
-                    "SELECT m.id, COALESCE(m.apoderado_principal_id, er.responsable_id) AS apoderado_id,
+                    "SELECT m.id,
+                            COALESCE(
+                                m.apoderado_principal_id,
+                                (SELECT responsable_id FROM estudiante_responsable
+                                 WHERE estudiante_id = m.estudiante_id
+                                 ORDER BY es_apoderado DESC, id
+                                 LIMIT 1)
+                            ) AS apoderado_id,
                             CONCAT_WS(' ', r.nombres, r.apellido_paterno, r.apellido_materno) AS apoderado_nombre
                      FROM matricula m
-                     LEFT JOIN LATERAL (
-                         SELECT responsable_id FROM estudiante_responsable
-                         WHERE estudiante_id = m.estudiante_id
-                         ORDER BY es_apoderado DESC, id
-                         LIMIT 1
-                     ) er ON TRUE
-                     LEFT JOIN responsable r ON r.id = COALESCE(m.apoderado_principal_id, er.responsable_id)
+                     LEFT JOIN responsable r ON r.id = COALESCE(
+                         m.apoderado_principal_id,
+                         (SELECT responsable_id FROM estudiante_responsable
+                          WHERE estudiante_id = m.estudiante_id
+                          ORDER BY es_apoderado DESC, id
+                          LIMIT 1)
+                     )
                      WHERE m.estudiante_id = :eid AND m.anio_id = :aid AND m.estado = 'Activa'
                      LIMIT 1"
                 );
@@ -887,11 +894,11 @@ function excel_ejecutar_importacion(PDO $pdo, string $criterio, array $analyzedR
                         $stStmt = $pdo->prepare(
                             'INSERT INTO estudiante (dni, nombres, apellido_paterno, apellido_materno)
                              VALUES (:dni, :nombres, :ap, :am)
-                             ON CONFLICT (dni) DO UPDATE SET
-                                nombres = EXCLUDED.nombres,
-                                apellido_paterno = EXCLUDED.apellido_paterno,
-                                apellido_materno = EXCLUDED.apellido_materno
-                             RETURNING id'
+                             ON DUPLICATE KEY UPDATE
+                                id = LAST_INSERT_ID(id),
+                                nombres = VALUES(nombres),
+                                apellido_paterno = VALUES(apellido_paterno),
+                                apellido_materno = VALUES(apellido_materno)'
                         );
                         $stStmt->execute([
                             'dni' => $data['dni'],
@@ -899,24 +906,24 @@ function excel_ejecutar_importacion(PDO $pdo, string $criterio, array $analyzedR
                             'ap' => $data['apellido_paterno'],
                             'am' => $data['apellido_materno'],
                         ]);
-                        $studentId = (int) $stStmt->fetchColumn();
+                        $studentId = (int) $pdo->lastInsertId();
                     }
 
                     $primaryId = $data['existing_primary_id'];
                     if (!empty($data['contacts'])) {
-                        $pdo->prepare('UPDATE estudiante_responsable SET es_apoderado = FALSE WHERE estudiante_id = :eid')
+                        $pdo->prepare('UPDATE estudiante_responsable SET es_apoderado = 0 WHERE estudiante_id = :eid')
                             ->execute(['eid' => $studentId]);
 
                         foreach ($data['contacts'] as $tipo => $c) {
                             $rStmt = $pdo->prepare(
-                                'INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, celular)
+                                "INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, celular)
                                  VALUES (:dni, :nombres, :ap, :am, :cel)
-                                 ON CONFLICT (dni) DO UPDATE SET
-                                    nombres = EXCLUDED.nombres,
-                                    apellido_paterno = EXCLUDED.apellido_paterno,
-                                    apellido_materno = EXCLUDED.apellido_materno,
-                                    celular = COALESCE(NULLIF(EXCLUDED.celular, \'\'), responsable.celular)
-                                 RETURNING id'
+                                 ON DUPLICATE KEY UPDATE
+                                    id = LAST_INSERT_ID(id),
+                                    nombres = VALUES(nombres),
+                                    apellido_paterno = VALUES(apellido_paterno),
+                                    apellido_materno = VALUES(apellido_materno),
+                                    celular = COALESCE(NULLIF(VALUES(celular), ''), celular)"
                             );
                             $rStmt->execute([
                                 'dni' => $c['dni'],
@@ -925,22 +932,22 @@ function excel_ejecutar_importacion(PDO $pdo, string $criterio, array $analyzedR
                                 'am' => $c['apellido_materno'],
                                 'cel' => $c['celular'],
                             ]);
-                            $respId = (int) $rStmt->fetchColumn();
+                            $respId = (int) $pdo->lastInsertId();
                             $isPrimary = ($tipo === $data['apoderado_tipo']);
                             $erStmt = $pdo->prepare(
                                 'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo, es_apoderado)
                                  VALUES (:eid, :rid, :par, :tipo, :es_apod)
-                                 ON CONFLICT (estudiante_id, responsable_id) DO UPDATE SET
-                                    parentesco = EXCLUDED.parentesco,
-                                    tipo = EXCLUDED.tipo,
-                                    es_apoderado = EXCLUDED.es_apoderado'
+                                 ON DUPLICATE KEY UPDATE
+                                    parentesco = VALUES(parentesco),
+                                    tipo = VALUES(tipo),
+                                    es_apoderado = VALUES(es_apoderado)'
                             );
                             $erStmt->execute([
                                 'eid' => $studentId,
                                 'rid' => $respId,
                                 'par' => $c['parentesco'] ?: 'APODERADO',
                                 'tipo' => $tipo,
-                                'es_apod' => $isPrimary ? 'true' : 'false',
+                                'es_apod' => $isPrimary ? 1 : 0,
                             ]);
                             if ($isPrimary) {
                                 $primaryId = $respId;
@@ -964,12 +971,12 @@ function excel_ejecutar_importacion(PDO $pdo, string $criterio, array $analyzedR
                     $stStmt = $pdo->prepare(
                         'INSERT INTO estudiante (dni, nombres, apellido_paterno, apellido_materno, fecha_nacimiento, estado_academico)
                          VALUES (:dni, :nombres, :ap, :am, :fnac, :estado)
-                         ON CONFLICT (dni) DO UPDATE SET
-                            nombres = EXCLUDED.nombres,
-                            apellido_paterno = EXCLUDED.apellido_paterno,
-                            apellido_materno = EXCLUDED.apellido_materno,
-                            fecha_nacimiento = COALESCE(EXCLUDED.fecha_nacimiento, estudiante.fecha_nacimiento),
-                            estado_academico = EXCLUDED.estado_academico,
+                         ON DUPLICATE KEY UPDATE
+                            nombres = VALUES(nombres),
+                            apellido_paterno = VALUES(apellido_paterno),
+                            apellido_materno = VALUES(apellido_materno),
+                            fecha_nacimiento = COALESCE(VALUES(fecha_nacimiento), fecha_nacimiento),
+                            estado_academico = VALUES(estado_academico),
                             actualizado_en = CURRENT_TIMESTAMP'
                     );
                     $stStmt->execute([
@@ -982,18 +989,18 @@ function excel_ejecutar_importacion(PDO $pdo, string $criterio, array $analyzedR
                     ]);
                 } elseif ($criterio === 'padres') {
                     $rStmt = $pdo->prepare(
-                        'INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, celular, direccion, correo, nro_tarjeta_apafa, cuota_apafa)
+                        "INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, celular, direccion, correo, nro_tarjeta_apafa, cuota_apafa)
                          VALUES (:dni, :nombres, :ap, :am, :cel, :dir, :correo, :tarjeta, :cuota)
-                         ON CONFLICT (dni) DO UPDATE SET
-                            nombres = EXCLUDED.nombres,
-                            apellido_paterno = EXCLUDED.apellido_paterno,
-                            apellido_materno = EXCLUDED.apellido_materno,
-                            celular = COALESCE(NULLIF(EXCLUDED.celular, \'\'), responsable.celular),
-                            direccion = COALESCE(NULLIF(EXCLUDED.direccion, \'\'), responsable.direccion),
-                            correo = COALESCE(NULLIF(EXCLUDED.correo, \'\'), responsable.correo),
-                            nro_tarjeta_apafa = COALESCE(EXCLUDED.nro_tarjeta_apafa, responsable.nro_tarjeta_apafa),
-                            cuota_apafa = CASE WHEN EXCLUDED.cuota_apafa > 0 THEN EXCLUDED.cuota_apafa ELSE responsable.cuota_apafa END
-                         RETURNING id'
+                         ON DUPLICATE KEY UPDATE
+                            id = LAST_INSERT_ID(id),
+                            nombres = VALUES(nombres),
+                            apellido_paterno = VALUES(apellido_paterno),
+                            apellido_materno = VALUES(apellido_materno),
+                            celular = COALESCE(NULLIF(VALUES(celular), ''), celular),
+                            direccion = COALESCE(NULLIF(VALUES(direccion), ''), direccion),
+                            correo = COALESCE(NULLIF(VALUES(correo), ''), correo),
+                            nro_tarjeta_apafa = COALESCE(VALUES(nro_tarjeta_apafa), nro_tarjeta_apafa),
+                            cuota_apafa = CASE WHEN VALUES(cuota_apafa) > 0 THEN VALUES(cuota_apafa) ELSE cuota_apafa END"
                     );
                     $rStmt->execute([
                         'dni' => $data['dni'],
@@ -1006,10 +1013,10 @@ function excel_ejecutar_importacion(PDO $pdo, string $criterio, array $analyzedR
                         'tarjeta' => $data['nro_tarjeta_apafa'],
                         'cuota' => $data['cuota_apafa'],
                     ]);
-                    $respId = (int) $rStmt->fetchColumn();
+                    $respId = (int) $pdo->lastInsertId();
 
                     if ($data['es_apoderado']) {
-                        $pdo->prepare('UPDATE estudiante_responsable SET es_apoderado = FALSE WHERE estudiante_id = :eid')
+                        $pdo->prepare('UPDATE estudiante_responsable SET es_apoderado = 0 WHERE estudiante_id = :eid')
                             ->execute(['eid' => $data['estudiante_id']]);
                     }
                     if (in_array($data['tipo'], ['padre', 'madre'], true)) {
@@ -1020,25 +1027,25 @@ function excel_ejecutar_importacion(PDO $pdo, string $criterio, array $analyzedR
                     $erStmt = $pdo->prepare(
                         'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo, es_apoderado)
                          VALUES (:eid, :rid, :par, :tipo, :es_apod)
-                         ON CONFLICT (estudiante_id, responsable_id) DO UPDATE SET
-                            parentesco = EXCLUDED.parentesco,
-                            tipo = EXCLUDED.tipo,
-                            es_apoderado = EXCLUDED.es_apoderado'
+                         ON DUPLICATE KEY UPDATE
+                            parentesco = VALUES(parentesco),
+                            tipo = VALUES(tipo),
+                            es_apoderado = VALUES(es_apoderado)'
                     );
                     $erStmt->execute([
                         'eid' => $data['estudiante_id'],
                         'rid' => $respId,
                         'par' => $data['parentesco'],
                         'tipo' => $data['tipo'],
-                        'es_apod' => $data['es_apoderado'] ? 'true' : 'false',
+                        'es_apod' => $data['es_apoderado'] ? 1 : 0,
                     ]);
                 } elseif ($criterio === 'calificaciones') {
                     $cStmt = $pdo->prepare(
                         'INSERT INTO calificacion (matricula_id, curso_id, periodo_id, nota, observacion, actualizado_en)
                          VALUES (:mid, :cid, :pid, :nota, :obs, CURRENT_TIMESTAMP)
-                         ON CONFLICT (matricula_id, curso_id, periodo_id) DO UPDATE SET
-                            nota = EXCLUDED.nota,
-                            observacion = EXCLUDED.observacion,
+                         ON DUPLICATE KEY UPDATE
+                            nota = VALUES(nota),
+                            observacion = VALUES(observacion),
                             actualizado_en = CURRENT_TIMESTAMP'
                     );
                     $cStmt->execute([

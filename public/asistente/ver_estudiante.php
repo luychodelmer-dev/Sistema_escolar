@@ -64,7 +64,7 @@ $enrollmentStmt = $pdo->prepare(
      LEFT JOIN grado g ON g.id = gs.grado_id
      LEFT JOIN seccion s ON s.id = gs.seccion_id
      WHERE m.estudiante_id = :id
-     ORDER BY a.anio DESC NULLS LAST, m.id DESC'
+     ORDER BY a.anio IS NULL, a.anio DESC, m.id DESC'
 );
 $enrollmentStmt->execute(['id' => $id]);
 $matriculas = $enrollmentStmt->fetchAll();
@@ -77,17 +77,18 @@ $siblingsStmt = $pdo->prepare(
        ON sibling_family.responsable_id = family.responsable_id
       AND sibling_family.estudiante_id <> family.estudiante_id
      JOIN estudiante sibling ON sibling.id = sibling_family.estudiante_id
-     LEFT JOIN LATERAL (
-         SELECT n.nombre AS nivel, g.nombre AS grado
+     LEFT JOIN (
+         SELECT m.estudiante_id, n.nombre AS nivel, g.nombre AS grado
          FROM matricula m
-         LEFT JOIN anio a ON a.id = m.anio_id
+         JOIN (
+             SELECT m2.estudiante_id, MAX(m2.id) AS max_mid
+             FROM matricula m2
+             GROUP BY m2.estudiante_id
+         ) lm ON lm.max_mid = m.id
          LEFT JOIN nivel n ON n.id = m.nivel_id
          LEFT JOIN grado_seccion gs ON gs.id = m.grado_seccion_id
          LEFT JOIN grado g ON g.id = gs.grado_id
-         WHERE m.estudiante_id = sibling.id
-         ORDER BY a.anio DESC NULLS LAST, m.id DESC
-         LIMIT 1
-     ) latest ON TRUE
+     ) latest ON latest.estudiante_id = sibling.id
      WHERE family.estudiante_id = :id
      ORDER BY sibling.apellido_paterno, sibling.apellido_materno, sibling.nombres'
 );
@@ -118,7 +119,7 @@ $gradesStmt = $pdo->prepare(
      JOIN periodo_academico pa ON pa.id = cal.periodo_id
      LEFT JOIN anio a ON a.id = m.anio_id
      WHERE m.estudiante_id = :id
-     ORDER BY a.anio DESC NULLS LAST, pa.fecha_inicio ASC NULLS LAST, c.nombre ASC"
+     ORDER BY a.anio IS NULL, a.anio DESC, pa.fecha_inicio IS NULL, pa.fecha_inicio ASC, c.nombre ASC"
 );
 $gradesStmt->execute(['id' => $id]);
 $calificaciones = $gradesStmt->fetchAll();

@@ -38,8 +38,8 @@ $sql = "
            COALESCE(r.direccion, 'No registrada') AS responsable_direccion,
            COALESCE(r.nro_tarjeta_apafa, '-') AS tarjeta_apafa,
            MAX(er.parentesco) AS parentesco,
-           STRING_AGG(DISTINCT (e.apellido_paterno || ' ' || e.apellido_materno || ', ' || e.nombres || ' (' || g.nombre || ' \"' || s.nombre || '\")'), ' ; ') AS estudiantes_cargo,
-           STRING_AGG(DISTINCT e.dni, ', ') AS estudiantes_dnis,
+           GROUP_CONCAT(DISTINCT CONCAT(e.apellido_paterno, ' ', e.apellido_materno, ', ', e.nombres, ' (', g.nombre, ' \"', s.nombre, '\")') SEPARATOR ' ; ') AS estudiantes_cargo,
+           GROUP_CONCAT(DISTINCT e.dni SEPARATOR ', ') AS estudiantes_dnis,
            COUNT(DISTINCT e.id) AS total_hijos
     FROM responsable r
     JOIN estudiante_responsable er ON er.responsable_id = r.id
@@ -72,10 +72,10 @@ if ($filtroSeccion) {
 }
 if ($busqueda !== '') {
     $sql .= " AND (
-        CONCAT_WS(' ', r.dni, r.nombres, r.apellido_paterno, r.apellido_materno) ILIKE :busq 
-        OR CONCAT_WS(' ', r.apellido_paterno, r.apellido_materno, r.nombres) ILIKE :busq
-        OR CONCAT_WS(' ', e.dni, e.nombres, e.apellido_paterno, e.apellido_materno) ILIKE :busq
-        OR CONCAT_WS(' ', e.apellido_paterno, e.apellido_materno, e.nombres) ILIKE :busq
+        CONCAT_WS(' ', r.dni, r.nombres, r.apellido_paterno, r.apellido_materno) LIKE :busq 
+        OR CONCAT_WS(' ', r.apellido_paterno, r.apellido_materno, r.nombres) LIKE :busq
+        OR CONCAT_WS(' ', e.dni, e.nombres, e.apellido_paterno, e.apellido_materno) LIKE :busq
+        OR CONCAT_WS(' ', e.apellido_paterno, e.apellido_materno, e.nombres) LIKE :busq
     )";
     $params['busq'] = "%$busqueda%";
 }

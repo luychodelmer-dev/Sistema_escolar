@@ -9,19 +9,6 @@ $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 $puedeCambiarEstado = has_permission('p_estudiantes');
 $puedeGestionarEstudiantes = has_permission('p_estudiantes');
 
-try {
-    $hasRecCheck = $pdo->query(
-        "SELECT 1 FROM pg_constraint
-         WHERE conname = 'estudiante_estado_academico_check'
-           AND pg_get_constraintdef(oid) LIKE '%Recuperación%'"
-    )->fetchColumn();
-    if (!$hasRecCheck) {
-        $pdo->exec('ALTER TABLE estudiante DROP CONSTRAINT IF EXISTS estudiante_estado_academico_check');
-        $pdo->exec("ALTER TABLE estudiante ADD CONSTRAINT estudiante_estado_academico_check CHECK (estado_academico IN ('Activo', 'Retirado', 'Trasladado', 'Promoción', 'Promovido', 'Repitente', 'Recuperación'))");
-    }
-} catch (Throwable) {
-}
-
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'actualizar_estado') {
     require_permission('p_estudiantes');
     header('Content-Type: application/json; charset=utf-8');
@@ -46,11 +33,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'actua
         $updateStmt = $pdo->prepare(
             'UPDATE estudiante
              SET estado_academico = :estado, actualizado_en = CURRENT_TIMESTAMP
-             WHERE id = :id
-             RETURNING id'
+             WHERE id = :id'
         );
         $updateStmt->execute(['estado' => $academicStatus, 'id' => $studentId]);
-        if (!$updateStmt->fetchColumn()) {
+        $existsCheck = $pdo->prepare('SELECT id FROM estudiante WHERE id = :id LIMIT 1');
+        $existsCheck->execute(['id' => $studentId]);
+        if (!$existsCheck->fetchColumn()) {
             $pdo->rollBack();
             http_response_code(404);
             echo json_encode(['error' => 'No se encontró al estudiante.']);
@@ -176,19 +164,19 @@ $conditions[] = 'al.estado_academico = :estado_academico';
 $params['estado_academico'] = $estadoAcademico;
 if ($busqueda !== '') {
     $conditions[] = "(
-        CONCAT_WS(' ', al.dni, al.nombres, al.apellido_paterno, al.apellido_materno) ILIKE :busqueda
-        OR CONCAT_WS(' ', al.apellido_paterno, al.apellido_materno, al.nombres) ILIKE :busqueda
+        CONCAT_WS(' ', al.dni, al.nombres, al.apellido_paterno, al.apellido_materno) LIKE :busqueda
+        OR CONCAT_WS(' ', al.apellido_paterno, al.apellido_materno, al.nombres) LIKE :busqueda
         OR EXISTS (
             SELECT 1 FROM estudiante_responsable er
             JOIN responsable r ON r.id = er.responsable_id
             WHERE er.estudiante_id = al.id
               AND (
-                  r.dni ILIKE :busqueda
-                  OR r.nombres ILIKE :busqueda
-                  OR r.apellido_paterno ILIKE :busqueda
-                  OR r.apellido_materno ILIKE :busqueda
-                  OR CONCAT_WS(' ', r.nombres, r.apellido_paterno, r.apellido_materno) ILIKE :busqueda
-                  OR CONCAT_WS(' ', r.apellido_paterno, r.apellido_materno, r.nombres) ILIKE :busqueda
+                  r.dni LIKE :busqueda
+                  OR r.nombres LIKE :busqueda
+                  OR r.apellido_paterno LIKE :busqueda
+                  OR r.apellido_materno LIKE :busqueda
+                  OR CONCAT_WS(' ', r.nombres, r.apellido_paterno, r.apellido_materno) LIKE :busqueda
+                  OR CONCAT_WS(' ', r.apellido_paterno, r.apellido_materno, r.nombres) LIKE :busqueda
               )
         )
     )";
@@ -208,20 +196,29 @@ if ($seccionId !== null) {
 }
 $whereSql = $conditions ? 'WHERE ' . implode(' AND ', $conditions) : '';
 
-$lateralJoinSql = "LEFT JOIN LATERAL (
-    SELECT m.id AS matricula_id, m.nivel_id, gs.grado_id, gs.seccion_id,
+$lateralJoinSql = "LEFT JOIN (
+    SELECT m.id AS matricula_id, m.estudiante_id, m.nivel_id, gs.grado_id, gs.seccion_id,
            n.nombre AS nivel, g.nombre AS grado, s.nombre AS seccion,
            an.anio, m.estado
     FROM matricula m
+    JOIN (
+        SELECT m2.estudiante_id, MAX(m2.id) AS max_mid
+        FROM matricula m2
+        JOIN anio a2 ON a2.id = m2.anio_id
+        JOIN (
+            SELECT m3.estudiante_id, MAX(a3.anio) AS max_anio
+            FROM matricula m3
+            JOIN anio a3 ON a3.id = m3.anio_id
+            GROUP BY m3.estudiante_id
+        ) ym ON ym.estudiante_id = m2.estudiante_id AND ym.max_anio = a2.anio
+        GROUP BY m2.estudiante_id
+    ) latest ON latest.max_mid = m.id
     JOIN nivel n ON n.id = m.nivel_id
     JOIN grado_seccion gs ON gs.id = m.grado_seccion_id
     JOIN grado g ON g.id = gs.grado_id
     JOIN seccion s ON s.id = gs.seccion_id
     JOIN anio an ON an.id = m.anio_id
-    WHERE m.estudiante_id = al.id
-    ORDER BY an.anio DESC NULLS LAST, m.id DESC
-    LIMIT 1
-) ultima ON TRUE";
+) ultima ON ultima.estudiante_id = al.id";
 
 $paginaActual = max(1, (int) ($_GET['pagina'] ?? 1));
 $porPagina = obtener_por_pagina();

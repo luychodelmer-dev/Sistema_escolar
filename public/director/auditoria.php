@@ -57,7 +57,7 @@ if (is_string($fechaInicio) && $fechaInicio !== '' && DateTime::createFromFormat
     $params['fecha_inicio'] = $fechaInicio;
 }
 if (is_string($fechaFin) && $fechaFin !== '' && DateTime::createFromFormat('!Y-m-d', $fechaFin)) {
-    $conditions[] = 'a.creado_en < CAST(:fecha_fin AS date) + INTERVAL \'1 day\'';
+    $conditions[] = 'a.creado_en < DATE_ADD(CAST(:fecha_fin AS DATE), INTERVAL 1 DAY)';
     $params['fecha_fin'] = $fechaFin;
 }
 $validatedUsuarioId = is_string($usuarioId)

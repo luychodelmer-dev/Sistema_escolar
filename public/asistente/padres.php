@@ -221,7 +221,7 @@ $niveles = $pdo->query('SELECT id, nombre FROM nivel ORDER BY id')->fetchAll();
 $params = [];
 $matriculaFilters = [];
 if ($nivelId !== null) {
-    $matriculaFilters[] = 'm.nivel_id = :nivel_id';
+    $matriculaFilters[] = 'm2.nivel_id = :nivel_id';
     $params['nivel_id'] = $nivelId;
 }
 if ($gradoId !== null) {
@@ -260,73 +260,81 @@ SELECT r.*, ar.id AS relacion_id, ar.tipo AS relacion_tipo, ar.es_apoderado,
 FROM responsable r
 LEFT JOIN estudiante_responsable ar ON ar.responsable_id = r.id
 LEFT JOIN estudiante al ON al.id = ar.estudiante_id
-LEFT JOIN LATERAL (
-    SELECT er.id AS relacion_id, contacto.id AS responsable_id, contacto.dni,
+LEFT JOIN (
+    SELECT er.estudiante_id, er.id AS relacion_id, contacto.id AS responsable_id, contacto.dni,
            contacto.nombres, contacto.apellido_paterno, contacto.apellido_materno,
            contacto.celular, er.parentesco
     FROM estudiante_responsable er
+    JOIN (
+        SELECT estudiante_id, MIN(id) AS min_id
+        FROM estudiante_responsable
+        WHERE tipo = 'padre'
+        GROUP BY estudiante_id
+    ) fp ON fp.min_id = er.id
     JOIN responsable contacto ON contacto.id = er.responsable_id
-    WHERE er.estudiante_id = al.id AND er.tipo = 'padre'
-    ORDER BY er.id
-    LIMIT 1
-) padre ON TRUE
-LEFT JOIN LATERAL (
-    SELECT er.id AS relacion_id, contacto.id AS responsable_id, contacto.dni,
+) padre ON padre.estudiante_id = al.id
+LEFT JOIN (
+    SELECT er.estudiante_id, er.id AS relacion_id, contacto.id AS responsable_id, contacto.dni,
            contacto.nombres, contacto.apellido_paterno, contacto.apellido_materno,
            contacto.celular, er.parentesco
     FROM estudiante_responsable er
+    JOIN (
+        SELECT estudiante_id, MIN(id) AS min_id
+        FROM estudiante_responsable
+        WHERE tipo = 'madre'
+        GROUP BY estudiante_id
+    ) fm ON fm.min_id = er.id
     JOIN responsable contacto ON contacto.id = er.responsable_id
-    WHERE er.estudiante_id = al.id AND er.tipo = 'madre'
-    ORDER BY er.id
-    LIMIT 1
-) madre ON TRUE
-LEFT JOIN LATERAL (
-    SELECT er.id AS relacion_id, contacto.id AS responsable_id, contacto.dni,
+) madre ON madre.estudiante_id = al.id
+LEFT JOIN (
+    SELECT er.estudiante_id, er.id AS relacion_id, contacto.id AS responsable_id, contacto.dni,
            contacto.nombres, contacto.apellido_paterno, contacto.apellido_materno,
            contacto.celular, er.parentesco
     FROM estudiante_responsable er
+    JOIN (
+        SELECT estudiante_id, MIN(id) AS min_id
+        FROM estudiante_responsable
+        WHERE tipo IN ('emergencia', 'otro')
+        GROUP BY estudiante_id
+    ) fe ON fe.min_id = er.id
     JOIN responsable contacto ON contacto.id = er.responsable_id
-    WHERE er.estudiante_id = al.id
-      AND er.tipo IN ('emergencia', 'otro')
-      AND contacto.id <> r.id
-    ORDER BY CASE er.tipo WHEN 'emergencia' THEN 0 ELSE 1 END, er.id
-    LIMIT 1
-) emergencia ON TRUE
-LEFT JOIN LATERAL (
-    SELECT m.id, a.anio, n.id AS nivel_id, n.nombre AS nivel,
+) emergencia ON emergencia.estudiante_id = al.id AND emergencia.responsable_id <> r.id
+LEFT JOIN (
+    SELECT m.id, m.estudiante_id, a.anio, n.id AS nivel_id, n.nombre AS nivel,
            g.id AS grado_id, g.nombre AS grado, s.id AS seccion_id, s.nombre AS seccion
     FROM matricula m
+    JOIN (
+        SELECT m2.estudiante_id, MAX(m2.id) AS max_mid
+        FROM matricula m2
+        LEFT JOIN anio a2 ON a2.id = m2.anio_id
+        LEFT JOIN nivel n ON n.id = m2.nivel_id
+        LEFT JOIN grado_seccion gs ON gs.id = m2.grado_seccion_id
+        LEFT JOIN grado g ON g.id = gs.grado_id
+        LEFT JOIN seccion s ON s.id = gs.seccion_id
+        WHERE 1=1{$matriculaFilterSql}
+        GROUP BY m2.estudiante_id
+    ) lm ON lm.max_mid = m.id
     LEFT JOIN anio a ON a.id = m.anio_id
     LEFT JOIN nivel n ON n.id = m.nivel_id
     LEFT JOIN grado_seccion gs ON gs.id = m.grado_seccion_id
     LEFT JOIN grado g ON g.id = gs.grado_id
     LEFT JOIN seccion s ON s.id = gs.seccion_id
-    WHERE m.estudiante_id = al.id{$matriculaFilterSql}
-    ORDER BY a.anio DESC NULLS LAST, m.id DESC
-    LIMIT 1
-) matricula ON TRUE
-LEFT JOIN LATERAL (
-    SELECT COUNT(*) FILTER (
-               WHERE LOWER(COALESCE(NULLIF(p.estado, ''), p.estado_pago, 'pagado')) NOT IN ('pendiente', 'anulado')
-           ) AS cantidad,
-           COALESCE(SUM(p.monto) FILTER (
-               WHERE LOWER(COALESCE(NULLIF(p.estado, ''), p.estado_pago, 'pagado')) NOT IN ('pendiente', 'anulado')
-           ), 0) AS total
+) matricula ON matricula.estudiante_id = al.id
+LEFT JOIN (
+    SELECT COALESCE(p.responsable_id, pm.apoderado_principal_id) AS resp_key,
+           SUM(CASE WHEN LOWER(COALESCE(NULLIF(p.estado, ''), p.estado_pago, 'pagado')) NOT IN ('pendiente', 'anulado') THEN 1 ELSE 0 END) AS cantidad,
+           COALESCE(SUM(CASE WHEN LOWER(COALESCE(NULLIF(p.estado, ''), p.estado_pago, 'pagado')) NOT IN ('pendiente', 'anulado') THEN p.monto ELSE 0 END), 0) AS total
     FROM pago p
-    WHERE p.responsable_id = r.id
-       OR (p.responsable_id IS NULL AND EXISTS (
-           SELECT 1
-           FROM matricula pm
-           WHERE pm.id = p.matricula_id AND pm.apoderado_principal_id = r.id
-       ))
-) pagos ON TRUE
+    LEFT JOIN matricula pm ON pm.id = p.matricula_id
+    GROUP BY COALESCE(p.responsable_id, pm.apoderado_principal_id)
+) pagos ON pagos.resp_key = r.id
 SQL;
 $conditions = [];
 if ($busqueda !== '') {
     $conditions[] = "(
-        CONCAT_WS(' ', r.dni, r.nombres, r.apellido_paterno, r.apellido_materno, al.dni, al.nombres, al.apellido_paterno, al.apellido_materno) ILIKE :busqueda
-        OR CONCAT_WS(' ', r.apellido_paterno, r.apellido_materno, r.nombres) ILIKE :busqueda
-        OR CONCAT_WS(' ', al.apellido_paterno, al.apellido_materno, al.nombres) ILIKE :busqueda
+        CONCAT_WS(' ', r.dni, r.nombres, r.apellido_paterno, r.apellido_materno, al.dni, al.nombres, al.apellido_paterno, al.apellido_materno) LIKE :busqueda
+        OR CONCAT_WS(' ', r.apellido_paterno, r.apellido_materno, r.nombres) LIKE :busqueda
+        OR CONCAT_WS(' ', al.apellido_paterno, al.apellido_materno, al.nombres) LIKE :busqueda
     )";
     $params['busqueda'] = "%$busqueda%";
 }

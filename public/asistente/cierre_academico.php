@@ -21,7 +21,7 @@ if (isset($_GET['ajax']) && in_array($_GET['ajax'], ['grados', 'secciones'], tru
             echo json_encode($optionsStmt->fetchAll(), JSON_UNESCAPED_UNICODE);
         } else {
             $optionsStmt = $pdo->query('
-                SELECT g.id, (n.nombre || \' - \' || g.nombre) AS nombre 
+                SELECT g.id, CONCAT(n.nombre, \' - \', g.nombre) AS nombre 
                 FROM grado g 
                 JOIN nivel n ON n.id = g.nivel_id 
                 WHERE g.activo = TRUE 
@@ -97,7 +97,7 @@ if ($nivelId !== null) {
     }
 } else {
     $gradosDisponibles = $pdo->query('
-        SELECT g.id, (n.nombre || \' - \' || g.nombre) AS nombre, g.numero 
+        SELECT g.id, CONCAT(n.nombre, \' - \', g.nombre) AS nombre, g.numero 
         FROM grado g 
         JOIN nivel n ON n.id = g.nivel_id 
         WHERE g.activo = TRUE 
@@ -145,8 +145,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmtInsertRec = $pdo->prepare('
                     INSERT INTO recuperacion_academica (matricula_id, curso_id, nota_final_regular, estado, evaluado_por)
                     VALUES (:mid, :cid, :nota_reg, \'Pendiente\', :uid)
-                    ON CONFLICT (matricula_id, curso_id) DO UPDATE 
-                    SET nota_final_regular = EXCLUDED.nota_final_regular, actualizado_en = CURRENT_TIMESTAMP
+                    ON DUPLICATE KEY UPDATE
+                        nota_final_regular = VALUES(nota_final_regular), actualizado_en = CURRENT_TIMESTAMP
                 ');
 
                 $stmtUpdateEst = $pdo->prepare('

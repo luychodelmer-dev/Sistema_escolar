@@ -25,22 +25,21 @@ function get_dashboard_metrics(PDO $pdo): array
         'Secundaria' => ['count' => 0, 'pct' => 0],
     ];
     try {
+        $activeStudents = (int) $pdo->query(
+            "SELECT COUNT(DISTINCT estudiante_id) FROM matricula WHERE estado = 'Activa'"
+        )->fetchColumn();
+
         $matStats = $pdo->query(
-            "SELECT GROUPING(COALESCE(n.nombre, '')) AS is_total,
-                    COALESCE(n.nombre, '') AS nivel,
+            "SELECT COALESCE(n.nombre, '') AS nivel,
                     COUNT(DISTINCT m.estudiante_id) AS total
              FROM matricula m
              LEFT JOIN nivel n ON n.id = m.nivel_id
              WHERE m.estado = 'Activa'
-             GROUP BY GROUPING SETS ((COALESCE(n.nombre, '')), ())"
+             GROUP BY COALESCE(n.nombre, '')"
         )->fetchAll();
         $totalAlumnosNivel = 0;
         foreach ($matStats as $ms) {
             $tot = (int) $ms['total'];
-            if ((int) $ms['is_total'] === 1) {
-                $activeStudents = $tot;
-                continue;
-            }
             $nName = mb_strtolower((string) $ms['nivel'], 'UTF-8');
             if ($nName === '') {
                 continue;
@@ -67,10 +66,10 @@ function get_dashboard_metrics(PDO $pdo): array
     $totalIncome = 0.0;
     try {
         $incomeRow = $pdo->query(
-            "SELECT COALESCE(SUM(monto) FILTER (
-                        WHERE fecha_pago >= date_trunc('month', CURRENT_DATE)::date
-                          AND fecha_pago < (date_trunc('month', CURRENT_DATE) + INTERVAL '1 month')::date
-                    ), 0) AS monthly_income,
+            "SELECT COALESCE(SUM(CASE
+                        WHEN YEAR(fecha_pago) = YEAR(CURDATE()) AND MONTH(fecha_pago) = MONTH(CURDATE())
+                        THEN monto ELSE 0
+                    END), 0) AS monthly_income,
                     COALESCE(SUM(monto), 0) AS total_income
              FROM pago
              WHERE LOWER(COALESCE(NULLIF(estado, ''), estado_pago, 'pagado')) NOT IN ('pendiente', 'anulado')"
@@ -99,7 +98,7 @@ function get_dashboard_metrics(PDO $pdo): array
     $totalFacturado = 0.0;
     try {
         $cuentaStats = $pdo->query(
-            'SELECT COUNT(*) FILTER (WHERE saldo_restante > 0) AS pending_debts,
+            'SELECT SUM(CASE WHEN saldo_restante > 0 THEN 1 ELSE 0 END) AS pending_debts,
                     COALESCE(SUM(monto_pagado), 0) AS cobrado,
                     COALESCE(SUM(saldo_restante), 0) AS por_cobrar,
                     COALESCE(SUM(monto_total), 0) AS total_facturado
@@ -129,10 +128,10 @@ function get_dashboard_metrics(PDO $pdo): array
     $rawMonthlyTotals = [];
     try {
         $historyQuery = $pdo->query(
-            "SELECT TO_CHAR(fecha_pago, 'YYYY-MM') AS ym,
+            "SELECT DATE_FORMAT(fecha_pago, '%Y-%m') AS ym,
                     COALESCE(SUM(monto), 0) AS total
              FROM pago
-             WHERE fecha_pago >= (date_trunc('month', CURRENT_DATE) - INTERVAL '5 months')::date
+             WHERE fecha_pago >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 5 MONTH)
                AND LOWER(COALESCE(NULLIF(estado, ''), estado_pago, 'pagado')) NOT IN ('pendiente', 'anulado')
              GROUP BY ym
              ORDER BY ym ASC"
@@ -229,7 +228,7 @@ function get_dashboard_metrics(PDO $pdo): array
                 COALESCE(SUM(p.monto), 0) AS total
              FROM pago p
              LEFT JOIN concepto_pago cp ON cp.id = p.concepto_id
-             WHERE EXTRACT(YEAR FROM p.fecha_pago) = EXTRACT(YEAR FROM CURRENT_DATE)
+             WHERE YEAR(p.fecha_pago) = YEAR(CURDATE())
                AND LOWER(COALESCE(NULLIF(p.estado, ''), p.estado_pago, 'pagado')) NOT IN ('pendiente', 'anulado')
              GROUP BY 1
              ORDER BY total DESC

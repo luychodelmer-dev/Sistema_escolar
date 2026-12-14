@@ -149,7 +149,7 @@ if ($gradoId !== null) {
         $cStmt = $pdo->prepare('
             SELECT id, nombre, grado 
             FROM curso 
-            WHERE activo = TRUE AND (grado ILIKE :s1 OR grado ILIKE :s2) 
+            WHERE activo = TRUE AND (grado LIKE :s1 OR grado LIKE :s2) 
             ORDER BY nombre
         ');
         $cStmt->execute(['s1' => $searchStr1, 's2' => $searchStr2]);
@@ -160,7 +160,7 @@ if ($gradoId !== null) {
         $cStmt = $pdo->prepare('
             SELECT DISTINCT TRIM(nombre) AS nombre 
             FROM curso 
-            WHERE activo = TRUE AND grado ILIKE :pat 
+            WHERE activo = TRUE AND grado LIKE :pat 
             ORDER BY TRIM(nombre)
         ');
         $cStmt->execute(['pat' => '%' . $nivelActualNombre . '%']);

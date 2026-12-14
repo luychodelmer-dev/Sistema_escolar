@@ -188,7 +188,7 @@ try {
 
     $pdo->prepare(
         "INSERT INTO solicitud_reseteo_password (usuario_id, codigo, token, canal, intentos_fallidos, expira_en, ip_solicitud)
-         VALUES (:uid, :codigo, :token, 'google', 0, CURRENT_TIMESTAMP + INTERVAL '15 minutes', :ip)"
+         VALUES (:uid, :codigo, :token, 'google', 0, DATE_ADD(NOW(), INTERVAL 15 MINUTE), :ip)"
     )->execute([
         'uid'    => $usuario['id'],
         'codigo' => $codigo,

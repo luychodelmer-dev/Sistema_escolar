@@ -36,7 +36,7 @@ $sql = "
            n.nombre AS nivel_nombre,
            g.nombre AS grado_nombre, g.numero AS grado_numero,
            s.nombre AS seccion_nombre,
-           COALESCE(resp.nombres || ' ' || resp.apellido_paterno, 'No asignado') AS apoderado_nombre,
+           COALESCE(CONCAT_WS(' ', resp.nombres, resp.apellido_paterno), 'No asignado') AS apoderado_nombre,
            COALESCE(resp.celular, '-') AS apoderado_celular
     FROM matricula m
     JOIN estudiante e ON e.id = m.estudiante_id

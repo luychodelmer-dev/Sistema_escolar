@@ -72,7 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } catch (PDOException $e) {
             error_log('Error al registrar apoderado en nuevo_padre.php: ' . $e->getMessage());
             // Manejo de errores (ej. si el DNI o Tarjeta APAFA ya existe)
-            if ($e->getCode() == 23505) { // Código de error de violación de unicidad en PostgreSQL
+            if ($e->getCode() === '23000' || (int) ($e->errorInfo[1] ?? 0) === 1062) {
                 $mensaje_error = "Error: El DNI o el Número de Tarjeta APAFA ya están registrados en el sistema.";
             } else {
                 $mensaje_error = "No se pudo registrar al apoderado. Inténtalo nuevamente.";
