@@ -2,9 +2,11 @@
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
+require_once __DIR__ . '/../../app/services/persona_service.php';
 
 require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
 require_permission('p_estudiantes');
+asegurar_esquema_personas_y_docentes($pdo);
 
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 
@@ -101,6 +103,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $nombres = mb_strtoupper(trim($_POST['nombres'] ?? ''), 'UTF-8');
         $apellidoPaterno = mb_strtoupper(trim($_POST['apellido_paterno'] ?? ''), 'UTF-8');
         $apellidoMaterno = mb_strtoupper(trim($_POST['apellido_materno'] ?? ''), 'UTF-8');
+        $sexoRaw = trim($_POST['sexo'] ?? '');
+        $sexo = normalizar_sexo($sexoRaw);
+        $correo = trim($_POST['correo'] ?? '');
         $fechaNacimiento = trim($_POST['fecha_nacimiento'] ?? '') ?: null;
         $estadoAcademico = trim($_POST['estado_academico'] ?? 'Activo');
 
@@ -112,6 +117,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'El DNI debe tener exactamente 8 dígitos numéricos.';
         } elseif ($nombres === '' || $apellidoPaterno === '' || $apellidoMaterno === '') {
             $error = 'Nombres y apellidos son obligatorios.';
+        } elseif (!es_sexo_valido_o_vacio($sexoRaw)) {
+            $error = 'Selecciona un sexo válido.';
+        } elseif ($correo !== '' && !filter_var($correo, FILTER_VALIDATE_EMAIL)) {
+            $error = 'El correo institucional no tiene un formato válido.';
         } elseif (!in_array($estadoAcademico, ['Activo', 'Promovido', 'Repitente', 'Promoción', 'Recuperación', 'Retirado', 'Trasladado'], true)) {
             $error = 'Estado académico no válido.';
         } else {
@@ -130,6 +139,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                              nombres = :nombres,
                              apellido_paterno = :apellido_paterno,
                              apellido_materno = :apellido_materno,
+                             sexo = :sexo,
+                             correo = :correo,
                              fecha_nacimiento = :fecha_nacimiento,
                              estado_academico = :estado_academico,
                              actualizado_en = CURRENT_TIMESTAMP
@@ -140,6 +151,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'nombres' => $nombres,
                         'apellido_paterno' => $apellidoPaterno,
                         'apellido_materno' => $apellidoMaterno,
+                        'sexo' => $sexo,
+                        'correo' => $correo !== '' ? $correo : null,
                         'fecha_nacimiento' => $fechaNacimiento,
                         'estado_academico' => $estadoAcademico,
                         'id' => $id,
@@ -288,6 +301,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <div class="col-md-6">
                             <label class="form-label fw-semibold" for="apellido_materno">Apellido Materno <span class="text-danger">*</span></label>
                             <input type="text" class="form-control" id="apellido_materno" name="apellido_materno" maxlength="100" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST['apellido_materno'] ?? $estudiante['apellido_materno']) ?>" required>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold" for="sexo">Sexo</label>
+                            <?php $currSexo = normalizar_sexo($_POST['sexo'] ?? ($estudiante['sexo'] ?? '')) ?? ''; ?>
+                            <select class="form-select" id="sexo" name="sexo">
+                                <option value="">Seleccionar</option>
+                                <option value="Masculino" <?= $currSexo === 'Masculino' ? 'selected' : '' ?>>Masculino</option>
+                                <option value="Femenino" <?= $currSexo === 'Femenino' ? 'selected' : '' ?>>Femenino</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-8">
+                            <label class="form-label fw-semibold" for="correo">Correo Institucional</label>
+                            <input type="email" class="form-control font-monospace" id="correo" name="correo" maxlength="150" placeholder="estudiante@divinomaestro.edu.pe" value="<?= htmlspecialchars($_POST['correo'] ?? ($estudiante['correo'] ?? '')) ?>">
                         </div>
 
                         <div class="col-md-6">

@@ -2,9 +2,11 @@
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
+require_once __DIR__ . '/../../app/services/persona_service.php';
 require_once __DIR__ . '/../../app/services/import_excel_service.php';
 
-require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
+asegurar_esquema_personas_y_docentes($pdo);
+require_auth(['asistente', 'profesor', 'director', 'hiperadmin', 'administrador']);
 
 $catalogoCompleto = excel_criterios_catalogo();
 $criteriosPermitidos = [];
@@ -36,6 +38,14 @@ if (isset($_GET['descargar'])) {
 }
 
 $catalogos = excel_cargar_catalogos($pdo);
+$esProfesor = strtolower((string) ($_SESSION['rol'] ?? '')) === 'profesor';
+$uidActual = (int) ($_SESSION['user_id'] ?? 0);
+if ($esProfesor) {
+    $catalogos['cursos'] = array_values(array_filter(
+        $catalogos['cursos'],
+        static fn (array $c): bool => (int) ($c['profesor_id'] ?? 0) === $uidActual
+    ));
+}
 $error = '';
 $mensaje = '';
 $preview = null;
@@ -61,12 +71,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif (!in_array($ext, ['xlsx', 'csv'], true)) {
                 $error = 'Solo se admiten archivos .xlsx (Excel) o .csv.';
             } else {
-                try {
+                // Validar firma binaria y tipo MIME real del archivo subido
+                $mimeOk = true;
+                if (function_exists('finfo_open')) {
+                    $finfo = finfo_open(FILEINFO_MIME_TYPE);
+                    $detectedMime = $finfo ? (string) finfo_file($finfo, $tmpPath) : '';
+                    if ($finfo) {
+                        finfo_close($finfo);
+                    }
+                    $allowedMimes = $ext === 'xlsx'
+                        ? ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip', 'application/octet-stream']
+                        : ['text/plain', 'text/csv', 'application/csv', 'application/vnd.ms-excel'];
+                    if ($detectedMime !== '' && !in_array($detectedMime, $allowedMimes, true)) {
+                        $mimeOk = false;
+                    }
+                }
+                if ($mimeOk && $ext === 'xlsx') {
+                    $fh = @fopen($tmpPath, 'rb');
+                    $magic = $fh ? fread($fh, 4) : '';
+                    if ($fh) {
+                        fclose($fh);
+                    }
+                    if ($magic !== "PK\x03\x04") {
+                        $mimeOk = false;
+                    }
+                }
+                if (!$mimeOk) {
+                    $error = 'El contenido del archivo no corresponde a un documento Excel (.xlsx) o CSV válido.';
+                } else {
+                    try {
                     $parsed = excel_leer_archivo($tmpPath, $ext);
                     $analisis = excel_analizar_importacion($pdo, $criterio, $parsed);
                     $previewToken = bin2hex(random_bytes(24));
 
-                    $pdo->exec(<<<'SQL'
+                    if (db_is_pgsql($pdo)) {
+                        $pdo->exec(<<<'SQL'
+CREATE TABLE IF NOT EXISTS excel_import_tmp (
+    token VARCHAR(64) NOT NULL PRIMARY KEY,
+    usuario_id BIGINT NOT NULL,
+    criterio VARCHAR(40) NOT NULL,
+    archivo VARCHAR(255) NOT NULL,
+    payload TEXT NOT NULL,
+    expira_en TIMESTAMP NOT NULL
+)
+SQL);
+                    } else {
+                        $pdo->exec(<<<'SQL'
 CREATE TABLE IF NOT EXISTS excel_import_tmp (
     token VARCHAR(64) NOT NULL PRIMARY KEY,
     usuario_id BIGINT UNSIGNED NOT NULL,
@@ -76,10 +126,13 @@ CREATE TABLE IF NOT EXISTS excel_import_tmp (
     expira_en DATETIME NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 SQL);
-                    $pdo->exec('DELETE FROM excel_import_tmp WHERE expira_en < NOW()');
+                    }
+                    $ahoraStr = date('Y-m-d H:i:s');
+                    $expiraExcel = date('Y-m-d H:i:s', time() + 30 * 60);
+                    $pdo->prepare('DELETE FROM excel_import_tmp WHERE expira_en < :ahora')->execute(['ahora' => $ahoraStr]);
                     $insPreview = $pdo->prepare(
                         "INSERT INTO excel_import_tmp (token, usuario_id, criterio, archivo, payload, expira_en)
-                         VALUES (:token, :uid, :criterio, :archivo, :payload, DATE_ADD(NOW(), INTERVAL 30 MINUTE))"
+                         VALUES (:token, :uid, :criterio, :archivo, :payload, :expira_en)"
                     );
                     $insPreview->execute([
                         'token' => $previewToken,
@@ -87,6 +140,7 @@ SQL);
                         'criterio' => $criterio,
                         'archivo' => $originalName,
                         'payload' => json_encode($analisis, JSON_UNESCAPED_UNICODE),
+                        'expira_en' => $expiraExcel,
                     ]);
 
                     $preview = [
@@ -95,9 +149,10 @@ SQL);
                         'archivo' => $originalName,
                         'analisis' => $analisis,
                     ];
-                } catch (Throwable $e) {
-                    error_log('Error al analizar Excel: ' . $e->getMessage());
-                    $error = $e->getMessage();
+                    } catch (Throwable $e) {
+                        error_log('Error al analizar Excel: ' . $e->getMessage());
+                        $error = $e->getMessage();
+                    }
                 }
             }
         }
@@ -316,7 +371,9 @@ foreach ($catalogos['anios'] as $a) {
                             <select class="form-select" id="dl-curso" name="curso_id">
                                 <option value="">Seleccionar luego en Excel</option>
                                 <?php foreach ($catalogos['cursos'] as $c): ?>
-                                    <option value="<?= (int) $c['id'] ?>"><?= htmlspecialchars($c['grado'] . ' · ' . $c['nombre']) ?></option>
+                                    <option value="<?= (int) $c['id'] ?>" data-grado="<?= htmlspecialchars((string) $c['grado']) ?>">
+                                        <?= htmlspecialchars($c['grado'] . ' · ' . $c['nombre']) ?>
+                                    </option>
                                 <?php endforeach; ?>
                             </select>
                         </div>

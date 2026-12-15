@@ -5,6 +5,7 @@ require_once __DIR__ . '/../../app/auth.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
+require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
 require_permission('p_estudiantes');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -67,7 +68,7 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    if ((string) $exception->getCode() === '23000' || (int) ($exception->errorInfo[1] ?? 0) === 1451) {
+    if (in_array((string) $exception->getCode(), ['23000', '23503'], true) || (int) ($exception->errorInfo[1] ?? 0) === 1451) {
         http_response_code(409);
         echo json_encode([
             'error' => 'No se puede eliminar: el estudiante tiene pagos, matrículas o notas vinculadas. Elimine ese historial primero.',

@@ -19,7 +19,9 @@ if ($rawToken === '') {
     exit;
 }
 
+rls_enter_auth_flow($pdo);
 $resultado = confirmar_verificacion_contacto($pdo, null, 'correo', '', $rawToken);
+rls_leave_auth_flow($pdo);
 ?>
 <!DOCTYPE html>
 <html lang="es">

@@ -3,9 +3,11 @@ require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
 require_once __DIR__ . '/../../app/services/matricula_service.php';
+require_once __DIR__ . '/../../app/services/persona_service.php';
 
 require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
 require_permission('p_estudiantes');
+asegurar_esquema_personas_y_docentes($pdo);
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 $id = filter_var($_GET['id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 if ($id === false) {
@@ -225,6 +227,10 @@ $h = static fn ($value): string => htmlspecialchars((string) ($value ?? '-'), EN
                 <dd class="col-sm-9 fw-semibold"><?= $h($estudiante['apellido_paterno'] . ' ' . $estudiante['apellido_materno']) ?></dd>
                 <dt class="col-sm-3">DNI</dt>
                 <dd class="col-sm-9"><span class="badge bg-light text-dark border fs-6 font-monospace"><?= $h($estudiante['dni']) ?></span></dd>
+                <dt class="col-sm-3">Sexo</dt>
+                <dd class="col-sm-9"><?= $h(!empty($estudiante['sexo']) ? $estudiante['sexo'] : 'No registrado') ?></dd>
+                <dt class="col-sm-3">Correo Institucional</dt>
+                <dd class="col-sm-9 font-monospace"><?= $h(!empty($estudiante['correo']) ? $estudiante['correo'] : 'No registrado') ?></dd>
                 <dt class="col-sm-3">Fecha de Nacimiento</dt>
                 <dd class="col-sm-9"><?= $h($estudiante['fecha_nacimiento']) ?></dd>
                 <dt class="col-sm-3">Estado Académico</dt>

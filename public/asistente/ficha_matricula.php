@@ -30,7 +30,7 @@ $query = "
     SELECT m.id AS matricula_id, m.creado_en AS fecha_matricula, m.estado AS estado_matricula,
            m.es_estudiante_nuevo, m.apoderado_principal_id,
            e.id AS estudiante_id, e.dni, e.nombres, e.apellido_paterno, e.apellido_materno,
-           e.fecha_nacimiento, e.estado_academico,
+           e.sexo, e.correo, e.fecha_nacimiento, e.estado_academico,
            a.anio,
            n.nombre AS nivel_nombre,
            g.nombre AS grado_nombre, g.numero AS grado_numero,
@@ -211,6 +211,12 @@ $fechaEmision = date('d/m/Y H:i');
                     <td>
                         <span class="val-highlight"><?= !empty($data['es_estudiante_nuevo']) ? 'Estudiante Nuevo' : 'Ratificación / Continuo' ?></span>
                     </td>
+                </tr>
+                <tr>
+                    <th>Sexo</th>
+                    <td><?= htmlspecialchars(!empty($data['sexo']) ? $data['sexo'] : 'No registrado') ?></td>
+                    <th>Correo Institucional</th>
+                    <td style="font-family: monospace; font-size: 11px;"><?= htmlspecialchars(!empty($data['correo']) ? $data['correo'] : 'No registrado') ?></td>
                 </tr>
             </table>
         </section>

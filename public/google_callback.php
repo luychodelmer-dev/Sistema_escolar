@@ -8,15 +8,18 @@ require_once __DIR__ . '/../app/auth.php';
 require_once __DIR__ . '/../app/services/google_oauth_service.php';
 
 $publicPath = defined('PUBLIC_PATH') ? PUBLIC_PATH : '';
+rls_enter_auth_flow($pdo);
 asegurar_esquema_google_usuario($pdo);
 
 $oauthSession = $_SESSION['google_oauth'] ?? null;
 unset($_SESSION['google_oauth']);
 
 $modo = is_array($oauthSession) ? (string) ($oauthSession['modo'] ?? 'vincular') : 'vincular';
-$fallbackUrl = $modo === 'recuperar'
-    ? "{$publicPath}recuperar_password.php"
-    : "{$publicPath}asistente/verificar_contacto.php";
+if ($modo !== 'vincular') {
+    header("Location: {$publicPath}login.php");
+    exit;
+}
+$fallbackUrl = "{$publicPath}asistente/verificar_contacto.php";
 
 $failAndRedirect = static function (string $message) use ($fallbackUrl): void {
     $_SESSION['flash_google_error'] = $message;
@@ -60,7 +63,7 @@ $googleSub = $profile['sub'];
 $googleEmail = $profile['email'];
 
 if (!is_routable_email($googleEmail)) {
-    $failAndRedirect('El correo devuelto por Google no cumple la condición de correo real activo.');
+    $failAndRedirect('El correo devuelto por Google no tiene un formato válido.');
 }
 
 try {
@@ -180,20 +183,18 @@ try {
 
     $codigo = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
     $token = bin2hex(random_bytes(32));
-    $rawIp = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? '';
-    $ip = trim(explode(',', $rawIp)[0]);
-    if (!filter_var($ip, FILTER_VALIDATE_IP)) {
-        $ip = null;
-    }
+    $ip = get_client_ip();
 
+    $expiraEn = date('Y-m-d H:i:s', time() + 15 * 60);
     $pdo->prepare(
         "INSERT INTO solicitud_reseteo_password (usuario_id, codigo, token, canal, intentos_fallidos, expira_en, ip_solicitud)
-         VALUES (:uid, :codigo, :token, 'google', 0, DATE_ADD(NOW(), INTERVAL 15 MINUTE), :ip)"
+         VALUES (:uid, :codigo, :token, 'google', 0, :expira_en, :ip)"
     )->execute([
-        'uid'    => $usuario['id'],
-        'codigo' => $codigo,
-        'token'  => $token,
-        'ip'     => $ip,
+        'uid'       => $usuario['id'],
+        'codigo'    => $codigo,
+        'token'     => $token,
+        'expira_en' => $expiraEn,
+        'ip'        => $ip,
     ]);
 
     // Registrar/afianzar vinculación Google al verificar exitosamente

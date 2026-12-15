@@ -3,8 +3,20 @@ require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
 require_once __DIR__ . '/../../app/dashboard_metrics.php';
+require_once __DIR__ . '/../../app/services/persona_service.php';
 
-require_auth(['asistente', 'director', 'hiperadmin']);
+asegurar_esquema_personas_y_docentes($pdo);
+require_auth(['asistente', 'profesor', 'director', 'hiperadmin']);
+$esProfesor = strtolower((string) ($_SESSION['rol'] ?? '')) === 'profesor';
+$puedeFinanzas = has_any_permission(['p_cobrar', 'p_reportes_caja']);
+$puedePadres = has_permission('p_padres');
+$puedeEstudiantes = has_any_permission(['p_estudiantes', 'p_matricular']);
+$misCursosDocente = [];
+if ($esProfesor) {
+    $mcStmt = $pdo->prepare('SELECT id, nombre, grado FROM curso WHERE activo = TRUE AND profesor_id = :pid ORDER BY grado, nombre');
+    $mcStmt->execute(['pid' => (int) ($_SESSION['user_id'] ?? 0)]);
+    $misCursosDocente = $mcStmt->fetchAll();
+}
 $metrics = get_dashboard_metrics($pdo);
 
 $dist = $metrics['distribution_levels'] ?? [
@@ -35,23 +47,80 @@ $cobranza = $metrics['cobranza'] ?? ['cobrado' => 0, 'por_cobrar' => 0, 'total_f
     <!-- Encabezado Principal -->
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
         <div>
-            <h1 class="h3 fw-bold mb-1 text-dark">Panel de Asistente</h1>
-            <p class="text-muted mb-0" style="font-size: 0.95rem;">Acceso rápido a matrícula, directorio escolar y gestión diaria de caja.</p>
+            <h1 class="h3 fw-bold mb-1 text-dark"><?= $esProfesor ? 'Panel Docente' : 'Panel de Asistente' ?></h1>
+            <p class="text-muted mb-0" style="font-size: 0.95rem;">
+                <?= $esProfesor ? 'Acceso directo a tus cursos asignados para registro de notas y asistencias.' : 'Acceso rápido a matrícula, directorio escolar y gestión diaria según tus permisos.' ?>
+            </p>
         </div>
         <div class="d-flex align-items-center gap-2">
-            <a href="matriculas.php" class="btn btn-outline-primary d-inline-flex align-items-center gap-2 px-3 py-2" style="border-radius: 10px;">
-                <i class="bi bi-person-plus-fill"></i> Registrar Matrícula
-            </a>
-            <a href="pagos.php" class="btn btn-primary d-inline-flex align-items-center gap-2 px-3 py-2" style="border-radius: 10px;">
-                <i class="bi bi-wallet2"></i> Registrar Pago
-            </a>
+            <?php if (has_permission('p_asistencias')): ?>
+                <a href="asistencia.php" class="btn btn-outline-primary d-inline-flex align-items-center gap-2 px-3 py-2" style="border-radius: 10px;">
+                    <i class="bi bi-calendar2-check-fill"></i> Tomar Asistencia
+                </a>
+            <?php endif; ?>
+            <?php if (has_permission('p_calificar')): ?>
+                <a href="calificaciones.php" class="btn btn-primary d-inline-flex align-items-center gap-2 px-3 py-2" style="border-radius: 10px;">
+                    <i class="bi bi-pencil-square"></i> Registrar Notas
+                </a>
+            <?php endif; ?>
+            <?php if (has_permission('p_matricular')): ?>
+                <a href="matriculas.php" class="btn btn-outline-primary d-inline-flex align-items-center gap-2 px-3 py-2" style="border-radius: 10px;">
+                    <i class="bi bi-person-plus-fill"></i> Registrar Matrícula
+                </a>
+            <?php endif; ?>
+            <?php if (has_permission('p_cobrar')): ?>
+                <a href="pagos.php" class="btn btn-success d-inline-flex align-items-center gap-2 px-3 py-2" style="border-radius: 10px;">
+                    <i class="bi bi-wallet2"></i> Registrar Pago
+                </a>
+            <?php endif; ?>
         </div>
     </div>
+
+    <?php if ($esProfesor): ?>
+        <div class="dashboard-card mb-4">
+            <div class="dashboard-card-header">
+                <div>
+                    <h2 class="h6 fw-bold mb-0 text-dark d-flex align-items-center gap-2">
+                        <i class="bi bi-mortarboard-fill text-primary"></i> Mis Cursos Asignados (<?= count($misCursosDocente) ?>)
+                    </h2>
+                    <span class="text-muted small">Solo puedes registrar calificaciones y asistencias en estos cursos</span>
+                </div>
+            </div>
+            <?php if (empty($misCursosDocente)): ?>
+                <div class="alert alert-warning mb-0">Aún no tienes cursos asignados. Comunícate con Dirección para asignarte tus asignaturas.</div>
+            <?php else: ?>
+                <div class="row g-2">
+                    <?php foreach ($misCursosDocente as $cd): ?>
+                        <div class="col-12 col-md-6 col-xl-4">
+                            <div class="border rounded-3 p-3 bg-light d-flex justify-content-between align-items-center gap-2">
+                                <div>
+                                    <div class="fw-bold text-dark"><?= htmlspecialchars($cd['nombre']) ?></div>
+                                    <div class="small text-muted"><?= htmlspecialchars($cd['grado']) ?></div>
+                                </div>
+                                <div class="d-flex gap-1">
+                                    <?php if (has_permission('p_asistencias')): ?>
+                                        <a href="asistencia.php?curso_id=<?= (int) $cd['id'] ?>" class="btn btn-sm btn-outline-primary" title="Asistencia">
+                                            <i class="bi bi-calendar2-check"></i>
+                                        </a>
+                                    <?php endif; ?>
+                                    <?php if (has_permission('p_calificar')): ?>
+                                        <a href="calificaciones.php?curso_id=<?= (int) $cd['id'] ?>" class="btn btn-sm btn-outline-success" title="Calificaciones">
+                                            <i class="bi bi-pencil-square"></i>
+                                        </a>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
 
     <!-- Fila 1: Tarjetas Métricas KPI -->
     <div class="row g-3 mb-4">
         <!-- Estudiantes Activos -->
-        <div class="col-12 col-sm-6 col-xl-3">
+        <div class="col-12 col-sm-6 <?= $puedeFinanzas ? 'col-xl-3' : 'col-xl-6' ?>">
             <div class="stat-card">
                 <div class="stat-icon" style="background-color: #eff6ff; color: #2563eb;">
                     <i class="bi bi-mortarboard-fill"></i>
@@ -63,8 +132,9 @@ $cobranza = $metrics['cobranza'] ?? ['cobrado' => 0, 'por_cobrar' => 0, 'total_f
             </div>
         </div>
 
+        <?php if ($puedePadres): ?>
         <!-- Padres y Familias -->
-        <div class="col-12 col-sm-6 col-xl-3">
+        <div class="col-12 col-sm-6 <?= $puedeFinanzas ? 'col-xl-3' : 'col-xl-6' ?>">
             <div class="stat-card">
                 <div class="stat-icon" style="background-color: #ecfdf5; color: #059669;">
                     <i class="bi bi-people-fill"></i>
@@ -75,7 +145,9 @@ $cobranza = $metrics['cobranza'] ?? ['cobrado' => 0, 'por_cobrar' => 0, 'total_f
                 </div>
             </div>
         </div>
+        <?php endif; ?>
 
+        <?php if ($puedeFinanzas): ?>
         <!-- Ingresos del Mes -->
         <div class="col-12 col-sm-6 col-xl-3">
             <div class="stat-card">
@@ -101,6 +173,7 @@ $cobranza = $metrics['cobranza'] ?? ['cobrado' => 0, 'por_cobrar' => 0, 'total_f
                 </div>
             </div>
         </div>
+        <?php endif; ?>
     </div>
 
     <!-- Fila 2: Barra Compacta de Acciones Frecuentes (Atajos Rápidos) -->
@@ -116,27 +189,49 @@ $cobranza = $metrics['cobranza'] ?? ['cobrado' => 0, 'por_cobrar' => 0, 'total_f
                 </div>
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2">
-                <a href="matriculas.php" class="btn btn-primary d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-semibold" style="border-radius: 10px; font-size: 0.9rem;">
-                    <i class="bi bi-person-plus-fill"></i> Nueva Matrícula
+                <?php if (has_permission('p_asistencias')): ?>
+                <a href="asistencia.php" class="btn btn-outline-primary d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-semibold" style="border-radius: 10px; font-size: 0.9rem;">
+                    <i class="bi bi-calendar2-check-fill"></i> Asistencias
                 </a>
-                <a href="pagos.php" class="btn btn-success d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-semibold" style="border-radius: 10px; font-size: 0.9rem;">
-                    <i class="bi bi-wallet2"></i> Cobrar en Caja
-                </a>
-                <a href="nomina_matriculas.php" class="btn btn-outline-primary d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-semibold" style="border-radius: 10px; font-size: 0.9rem;">
-                    <i class="bi bi-printer"></i> Nómina Oficial
-                </a>
-                <a href="reporte_pagos.php" class="btn btn-outline-warning text-dark d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-semibold" style="border-radius: 10px; font-size: 0.9rem;">
-                    <i class="bi bi-receipt-cutoff"></i> Reporte de Caja
+                <?php endif; ?>
+                <?php if (has_permission('p_calificar')): ?>
+                <a href="calificaciones.php" class="btn btn-primary d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-semibold" style="border-radius: 10px; font-size: 0.9rem;">
+                    <i class="bi bi-pencil-square"></i> Calificaciones
                 </a>
                 <a href="reporte_calificaciones.php" class="btn btn-outline-info text-dark d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-semibold" style="border-radius: 10px; font-size: 0.9rem;">
                     <i class="bi bi-graph-up-arrow"></i> Gráficas de Notas
                 </a>
+                <?php endif; ?>
+                <?php if (has_permission('p_matricular')): ?>
+                <a href="matriculas.php" class="btn btn-primary d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-semibold" style="border-radius: 10px; font-size: 0.9rem;">
+                    <i class="bi bi-person-plus-fill"></i> Nueva Matrícula
+                </a>
+                <?php endif; ?>
+                <?php if (has_permission('p_cobrar')): ?>
+                <a href="pagos.php" class="btn btn-success d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-semibold" style="border-radius: 10px; font-size: 0.9rem;">
+                    <i class="bi bi-wallet2"></i> Cobrar en Caja
+                </a>
+                <?php endif; ?>
+                <?php if ($puedeEstudiantes): ?>
+                <a href="nomina_matriculas.php" class="btn btn-outline-primary d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-semibold" style="border-radius: 10px; font-size: 0.9rem;">
+                    <i class="bi bi-printer"></i> Nómina Oficial
+                </a>
+                <?php endif; ?>
+                <?php if (has_permission('p_reportes_caja')): ?>
+                <a href="reporte_pagos.php" class="btn btn-outline-warning text-dark d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-semibold" style="border-radius: 10px; font-size: 0.9rem;">
+                    <i class="bi bi-receipt-cutoff"></i> Reporte de Caja
+                </a>
+                <?php endif; ?>
+                <?php if (has_permission('p_cierre_academico')): ?>
                 <a href="cierre_academico.php" class="btn btn-outline-danger text-dark d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-semibold" style="border-radius: 10px; font-size: 0.9rem;">
                     <i class="bi bi-award"></i> Cierre y Vacacional
                 </a>
+                <?php endif; ?>
+                <?php if ($puedePadres): ?>
                 <a href="padron_apoderados.php" class="btn btn-outline-secondary d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-semibold" style="border-radius: 10px; font-size: 0.9rem;">
                     <i class="bi bi-people"></i> Padrón Familias
                 </a>
+                <?php endif; ?>
             </div>
         </div>
     </div>
@@ -144,7 +239,7 @@ $cobranza = $metrics['cobranza'] ?? ['cobrado' => 0, 'por_cobrar' => 0, 'total_f
     <!-- Fila 3: Gráficos de Resumen Escolar y Financiero -->
     <div class="row g-3 mb-4">
         <!-- Resumen Académico: Distribución por Nivel -->
-        <div class="col-12 col-lg-7">
+        <div class="col-12 <?= $puedeFinanzas ? 'col-lg-7' : 'col-lg-12' ?>">
             <div class="dashboard-card">
                 <div class="dashboard-card-header">
                     <div>
@@ -153,9 +248,11 @@ $cobranza = $metrics['cobranza'] ?? ['cobrado' => 0, 'por_cobrar' => 0, 'total_f
                         </h2>
                         <span class="text-muted small">Alumnos matriculados en el año lectivo <?= htmlspecialchars((string)$metrics['current_year']) ?></span>
                     </div>
+                    <?php if ($puedeEstudiantes): ?>
                     <a href="estudiantes.php" class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1" style="border-radius: 8px;">
                         Ver Directorio &rarr;
                     </a>
+                    <?php endif; ?>
                 </div>
 
                 <!-- Barra de Distribución Visual -->
@@ -207,6 +304,7 @@ $cobranza = $metrics['cobranza'] ?? ['cobrado' => 0, 'por_cobrar' => 0, 'total_f
         </div>
 
         <!-- Resumen Financiero: Balance de Cobranza y Caja -->
+        <?php if ($puedeFinanzas): ?>
         <div class="col-12 col-lg-5">
             <div class="dashboard-card d-flex flex-column justify-content-between">
                 <div>
@@ -267,12 +365,15 @@ $cobranza = $metrics['cobranza'] ?? ['cobrado' => 0, 'por_cobrar' => 0, 'total_f
                 <?php endif; ?>
             </div>
         </div>
+        <?php endif; ?>
     </div>
 
     <!-- Fila 4: Actividad Reciente en Tiempo Real -->
+    <?php if ($puedeFinanzas || $puedeEstudiantes): ?>
     <div class="row g-3 mb-4">
         <!-- Últimos Pagos Registrados -->
-        <div class="col-12 col-lg-6">
+        <?php if ($puedeFinanzas): ?>
+        <div class="col-12 <?= $puedeEstudiantes ? 'col-lg-6' : 'col-lg-12' ?>">
             <div class="dashboard-card">
                 <div class="dashboard-card-header">
                     <div>
@@ -337,9 +438,11 @@ $cobranza = $metrics['cobranza'] ?? ['cobrado' => 0, 'por_cobrar' => 0, 'total_f
                 <?php endif; ?>
             </div>
         </div>
+        <?php endif; ?>
 
         <!-- Últimas Matrículas Registradas -->
-        <div class="col-12 col-lg-6">
+        <?php if ($puedeEstudiantes): ?>
+        <div class="col-12 <?= $puedeFinanzas ? 'col-lg-6' : 'col-lg-12' ?>">
             <div class="dashboard-card">
                 <div class="dashboard-card-header">
                     <div>
@@ -402,7 +505,9 @@ $cobranza = $metrics['cobranza'] ?? ['cobrado' => 0, 'por_cobrar' => 0, 'total_f
                 <?php endif; ?>
             </div>
         </div>
+        <?php endif; ?>
     </div>
+    <?php endif; ?>
 </main>
 </body>
 </html>

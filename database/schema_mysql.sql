@@ -11,6 +11,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 CREATE TABLE IF NOT EXISTS usuario (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     nombres VARCHAR(150) NOT NULL,
+    sexo VARCHAR(15) NULL,
     correo VARCHAR(150) NOT NULL,
     telefono VARCHAR(20) NULL,
     correo_verificado TINYINT(1) NOT NULL DEFAULT 0,
@@ -75,6 +76,8 @@ CREATE TABLE IF NOT EXISTS estudiante (
     nombres VARCHAR(100) NOT NULL,
     apellido_paterno VARCHAR(100) NOT NULL,
     apellido_materno VARCHAR(100) NOT NULL,
+    sexo VARCHAR(15) NULL,
+    correo VARCHAR(150) NULL,
     fecha_nacimiento DATE NULL,
     estado_academico VARCHAR(20) NOT NULL DEFAULT 'Activo',
     creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -139,6 +142,7 @@ CREATE TABLE IF NOT EXISTS responsable (
     nombres VARCHAR(100) NOT NULL,
     apellido_paterno VARCHAR(100) NOT NULL,
     apellido_materno VARCHAR(100) NULL,
+    sexo VARCHAR(15) NULL,
     direccion TEXT NULL,
     celular VARCHAR(20) NULL,
     correo VARCHAR(150) NULL,
@@ -318,8 +322,11 @@ CREATE TABLE IF NOT EXISTS curso (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(100) NOT NULL,
     grado VARCHAR(50) NOT NULL,
+    profesor_id BIGINT UNSIGNED NULL,
     activo TINYINT(1) NOT NULL DEFAULT 1,
-    creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_curso_profesor (profesor_id),
+    CONSTRAINT fk_curso_profesor FOREIGN KEY (profesor_id) REFERENCES usuario(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS periodo_academico (
@@ -343,6 +350,24 @@ CREATE TABLE IF NOT EXISTS calificacion (
     CONSTRAINT fk_cal_matricula FOREIGN KEY (matricula_id) REFERENCES matricula(id) ON DELETE CASCADE,
     CONSTRAINT fk_cal_curso FOREIGN KEY (curso_id) REFERENCES curso(id) ON DELETE RESTRICT,
     CONSTRAINT fk_cal_periodo FOREIGN KEY (periodo_id) REFERENCES periodo_academico(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS asistencia (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    matricula_id BIGINT UNSIGNED NOT NULL,
+    curso_id BIGINT UNSIGNED NOT NULL,
+    fecha DATE NOT NULL,
+    estado VARCHAR(20) NOT NULL DEFAULT 'Presente',
+    observacion VARCHAR(250) NULL,
+    registrado_por BIGINT UNSIGNED NULL,
+    creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actualizado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_asistencia_mat_curso_fecha (matricula_id, curso_id, fecha),
+    KEY idx_asistencia_fecha (fecha),
+    KEY idx_asistencia_curso_fecha (curso_id, fecha),
+    CONSTRAINT fk_asist_matricula FOREIGN KEY (matricula_id) REFERENCES matricula(id) ON DELETE CASCADE,
+    CONSTRAINT fk_asist_curso FOREIGN KEY (curso_id) REFERENCES curso(id) ON DELETE CASCADE,
+    CONSTRAINT fk_asist_usuario FOREIGN KEY (registrado_por) REFERENCES usuario(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS recuperacion_academica (
@@ -405,10 +430,11 @@ INSERT INTO permisos (codigo, nombre, descripcion, modulo, icono, orden, activo)
     ('p_matricular', 'Gestionar matrículas', 'Formalizar matrícula escolar por año lectivo, asignar aula y emitir FUM/Nóminas.', 'matriculas', 'bi-journal-check', 4, 1),
     ('p_cursos_periodos', 'Cursos, periodos y aulas', 'Configurar asignaturas escolares, periodos académicos y secciones.', 'matriculas', 'bi-calendar3-range', 5, 1),
     ('p_calificar', 'Registrar calificaciones', 'Ingresar y actualizar notas literales oficiales (AD, A, B, C) por periodo lectivo.', 'calificaciones', 'bi-card-checklist', 6, 1),
-    ('p_cierre_academico', 'Cierre académico anual', 'Gestionar promociones de grado, repitencias y clausura del año escolar.', 'calificaciones', 'bi-award', 7, 1),
-    ('p_cobrar', 'Caja y cobranzas', 'Registrar pagos, cuotas de APAFA, calcular saldos y emitir recibos oficiales.', 'pagos', 'bi-cash-coin', 8, 1),
-    ('p_reportes_caja', 'Reportes y arqueo de caja', 'Consultar balance consolidado de caja, liquidación diaria y reporte de deudas.', 'pagos', 'bi-file-earmark-spreadsheet', 9, 1),
-    ('p_auditoria', 'Consultar auditoría', 'Monitorear la bitácora de movimientos históricos y trazabilidad de seguridad.', 'auditoria', 'bi-shield-shaded', 10, 1)
+    ('p_asistencias', 'Registrar asistencias', 'Registrar y consultar la asistencia diaria de los estudiantes por curso.', 'calificaciones', 'bi-calendar2-check', 7, 1),
+    ('p_cierre_academico', 'Cierre académico anual', 'Gestionar promociones de grado, repitencias y clausura del año escolar.', 'calificaciones', 'bi-award', 8, 1),
+    ('p_cobrar', 'Caja y cobranzas', 'Registrar pagos, cuotas de APAFA, calcular saldos y emitir recibos oficiales.', 'pagos', 'bi-cash-coin', 9, 1),
+    ('p_reportes_caja', 'Reportes y arqueo de caja', 'Consultar balance consolidado de caja, liquidación diaria y reporte de deudas.', 'pagos', 'bi-file-earmark-spreadsheet', 10, 1),
+    ('p_auditoria', 'Consultar auditoría', 'Monitorear la bitácora de movimientos históricos y trazabilidad de seguridad.', 'auditoria', 'bi-shield-shaded', 11, 1)
 ON DUPLICATE KEY UPDATE
     nombre = VALUES(nombre),
     descripcion = VALUES(descripcion),

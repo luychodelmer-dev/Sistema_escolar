@@ -31,7 +31,7 @@ $filtroEstado = trim($_GET['estado'] ?? 'Activa');
 $sql = "
     SELECT m.id AS matricula_id, m.es_estudiante_nuevo, m.estado AS estado_matricula, m.creado_en AS fecha_matricula,
            e.id AS estudiante_id, e.dni, e.nombres, e.apellido_paterno, e.apellido_materno,
-           e.fecha_nacimiento, e.estado_academico,
+           e.sexo, e.correo, e.fecha_nacimiento, e.estado_academico,
            a.anio,
            n.nombre AS nivel_nombre,
            g.nombre AS grado_nombre, g.numero AS grado_numero,
@@ -270,6 +270,7 @@ foreach ($matriculas as $m) {
                         <th style="width: 40px;" class="text-center">N°</th>
                         <th style="width: 95px;">DNI</th>
                         <th>Apellidos y Nombres</th>
+                        <th style="width: 55px;" class="text-center">Sexo</th>
                         <th style="width: 110px;">Nivel / Grado / Sec.</th>
                         <th style="width: 95px;">Condición</th>
                         <th>Apoderado Principal</th>
@@ -280,7 +281,7 @@ foreach ($matriculas as $m) {
                 <tbody>
                     <?php if (!$matriculas): ?>
                         <tr>
-                            <td colspan="8" class="text-center py-4 text-muted">
+                            <td colspan="9" class="text-center py-4 text-muted">
                                 <i class="bi bi-info-circle fs-4 d-block mb-1"></i>
                                 No se encontraron estudiantes matriculados con los filtros seleccionados.
                             </td>
@@ -296,6 +297,7 @@ foreach ($matriculas as $m) {
                                 <td class="num-col"><?= $correlativo++ ?></td>
                                 <td class="dni-col"><?= htmlspecialchars($row['dni'] ?? '-') ?></td>
                                 <td class="name-col"><?= htmlspecialchars($nombreCompleto) ?></td>
+                                <td class="text-center"><?= htmlspecialchars(!empty($row['sexo']) ? mb_substr($row['sexo'], 0, 1, 'UTF-8') : '-') ?></td>
                                 <td>
                                     <small class="text-muted"><?= htmlspecialchars($row['nivel_nombre']) ?></small><br>
                                     <strong><?= htmlspecialchars($row['grado_nombre'] ?? $row['grado_numero'] ?? '') ?> &quot;<?= htmlspecialchars($row['seccion_nombre']) ?>&quot;</strong>

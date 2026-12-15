@@ -12,7 +12,22 @@ require_once __DIR__ . '/mail_service.php';
  */
 function asegurar_esquema_google_usuario(PDO $pdo): void
 {
-    // Esquema ya definido en database/schema_mysql.sql
+    if (strtolower((string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME)) !== 'pgsql') {
+        return;
+    }
+    asegurar_columna_telefono_usuario($pdo);
+    try {
+        $pdo->exec(<<<'SQL'
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS google_sub VARCHAR(64);
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS google_email VARCHAR(150);
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS google_vinculado_en TIMESTAMP;
+CREATE UNIQUE INDEX IF NOT EXISTS usuario_google_sub_unique
+    ON usuario (google_sub)
+    WHERE google_sub IS NOT NULL AND google_sub <> '';
+SQL);
+    } catch (Throwable) {
+        // Estructura ya actualizada
+    }
 }
 
 /**
@@ -80,6 +95,9 @@ function google_oauth_generar_pkce(): array
  */
 function google_http_request(string $url, string $method = 'GET', array $headers = [], string $body = ''): array
 {
+    if (stripos($url, 'https://') !== 0) {
+        return ['ok' => false, 'status' => 0, 'error' => 'Solo se permiten conexiones HTTPS.', 'data' => null];
+    }
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
         $opts = [
@@ -87,7 +105,13 @@ function google_http_request(string $url, string $method = 'GET', array $headers
             CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_TIMEOUT        => 12,
             CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_FOLLOWLOCATION => false,
         ];
+        if (defined('CURLPROTO_HTTPS')) {
+            $opts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTPS;
+        }
         if (strtoupper($method) === 'POST') {
             $opts[CURLOPT_POST] = true;
             $opts[CURLOPT_POSTFIELDS] = $body;

@@ -2,9 +2,25 @@
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
+require_once __DIR__ . '/../../app/services/persona_service.php';
 
+asegurar_esquema_personas_y_docentes($pdo);
 require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
 require_permission('p_cursos_periodos');
+
+$profesoresDocentes = $pdo->query(
+    "SELECT DISTINCT u.id, u.nombres, u.rol
+     FROM usuario u
+     LEFT JOIN usuario_permisos up ON up.usuario_id = u.id
+     LEFT JOIN permisos p ON p.id = up.permiso_id AND p.codigo = 'p_calificar'
+     WHERE u.estado = TRUE
+       AND (u.rol = 'profesor' OR p.id IS NOT NULL)
+     ORDER BY u.nombres"
+)->fetchAll();
+$profesoresMapa = [];
+foreach ($profesoresDocentes as $pd) {
+    $profesoresMapa[(int) $pd['id']] = $pd['nombres'];
+}
 
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 $error = '';
@@ -72,6 +88,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $nombre = trim(is_string($_POST['nombre'] ?? null) ? $_POST['nombre'] : '');
                 $grado = trim(is_string($_POST['grado'] ?? null) ? $_POST['grado'] : '');
                 $aplicarNivel = isset($_POST['aplicar_nivel']) && $_POST['aplicar_nivel'] === '1';
+                $profesorIdRaw = trim((string) ($_POST['profesor_id'] ?? ''));
+                $profesorId = null;
+                if ($profesorIdRaw !== '') {
+                    $profesorIdVal = filter_var($profesorIdRaw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                    if ($profesorIdVal === false || !isset($profesoresMapa[(int) $profesorIdVal])) {
+                        throw new InvalidArgumentException('El profesor seleccionado no es válido o no está activo.');
+                    }
+                    $profesorId = (int) $profesorIdVal;
+                }
 
                 if ($nombre === '' || strlen($nombre) > 100 || $grado === '' || strlen($grado) > 50) {
                     throw new InvalidArgumentException('Ingresa el nombre del curso y selecciona un grado válido.');
@@ -84,18 +109,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $gradosObjetivo = $gradosPorNivel[$nivelDetectado] ?? [];
 
                         if (empty($gradosObjetivo)) {
-                            $stmt = $pdo->prepare('INSERT INTO curso (nombre, grado, activo) VALUES (:nombre, :grado, TRUE)');
-                            $stmt->execute(['nombre' => $nombre, 'grado' => $grado]);
+                            $stmt = $pdo->prepare('INSERT INTO curso (nombre, grado, profesor_id, activo) VALUES (:nombre, :grado, :profesor_id, TRUE)');
+                            $stmt->execute(['nombre' => $nombre, 'grado' => $grado, 'profesor_id' => $profesorId]);
                             $mensaje = "Curso '{$nombre}' registrado correctamente para {$grado}.";
                         } else {
                             $checkStmt = $pdo->prepare('SELECT 1 FROM curso WHERE LOWER(nombre) = LOWER(:nombre) AND LOWER(grado) = LOWER(:grado) AND activo = TRUE');
-                            $insertStmt = $pdo->prepare('INSERT INTO curso (nombre, grado, activo) VALUES (:nombre, :grado, TRUE)');
+                            $insertStmt = $pdo->prepare('INSERT INTO curso (nombre, grado, profesor_id, activo) VALUES (:nombre, :grado, :profesor_id, TRUE)');
                             $creados = 0;
                             foreach ($gradosObjetivo as $gObj) {
                                 $gradoTexto = $gObj['nivel_nombre'] . ' - ' . $gObj['grado_nombre'];
                                 $checkStmt->execute(['nombre' => $nombre, 'grado' => $gradoTexto]);
                                 if (!$checkStmt->fetchColumn()) {
-                                    $insertStmt->execute(['nombre' => $nombre, 'grado' => $gradoTexto]);
+                                    $insertStmt->execute(['nombre' => $nombre, 'grado' => $gradoTexto, 'profesor_id' => $profesorId]);
                                     $creados++;
                                 }
                             }
@@ -107,8 +132,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         if ($checkStmt->fetchColumn()) {
                             throw new InvalidArgumentException("El curso '{$nombre}' ya existe para el grado {$grado}.");
                         }
-                        $stmt = $pdo->prepare('INSERT INTO curso (nombre, grado, activo) VALUES (:nombre, :grado, TRUE)');
-                        $stmt->execute(['nombre' => $nombre, 'grado' => $grado]);
+                        $stmt = $pdo->prepare('INSERT INTO curso (nombre, grado, profesor_id, activo) VALUES (:nombre, :grado, :profesor_id, TRUE)');
+                        $stmt->execute(['nombre' => $nombre, 'grado' => $grado, 'profesor_id' => $profesorId]);
                         $mensaje = "Curso '{$nombre}' registrado correctamente para {$grado}.";
                     }
                 } else {
@@ -116,8 +141,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($id === false) {
                         throw new InvalidArgumentException('El curso seleccionado no es válido.');
                     }
-                    $stmt = $pdo->prepare('UPDATE curso SET nombre = :nombre, grado = :grado WHERE id = :id AND activo = TRUE');
-                    $stmt->execute(['nombre' => $nombre, 'grado' => $grado, 'id' => $id]);
+                    $stmt = $pdo->prepare('UPDATE curso SET nombre = :nombre, grado = :grado, profesor_id = :profesor_id WHERE id = :id AND activo = TRUE');
+                    $stmt->execute(['nombre' => $nombre, 'grado' => $grado, 'profesor_id' => $profesorId, 'id' => $id]);
                     if ($stmt->rowCount() === 0) {
                         $exists = $pdo->prepare('SELECT 1 FROM curso WHERE id = :id AND activo = TRUE');
                         $exists->execute(['id' => $id]);
@@ -289,27 +314,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new InvalidArgumentException('Ingresa un nombre de sección válido (máximo 10 caracteres, ej: A, B, C, D, Única).');
                 }
 
-                // Obtener o insertar la sección en la tabla general de secciones
-                $sStmt = $pdo->prepare('
-                    INSERT INTO seccion (nombre, activo) 
-                    VALUES (:nombre, 1) 
-                    ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), activo = 1
-                ');
-                $sStmt->execute(['nombre' => $seccionNombre]);
-                $seccionId = (int) $pdo->lastInsertId();
-                if (!$seccionId) {
-                    $sGet = $pdo->prepare('SELECT id FROM seccion WHERE nombre = :nombre');
-                    $sGet->execute(['nombre' => $seccionNombre]);
-                    $seccionId = $sGet->fetchColumn();
-                }
+                if (db_is_pgsql($pdo)) {
+                    $sStmt = $pdo->prepare(
+                        'INSERT INTO seccion (nombre, activo)
+                         VALUES (:nombre, TRUE)
+                         ON CONFLICT (nombre) DO UPDATE SET activo = TRUE
+                         RETURNING id'
+                    );
+                    $sStmt->execute(['nombre' => $seccionNombre]);
+                    $seccionId = (int) $sStmt->fetchColumn();
 
-                // Vincular la sección al grado específico
-                $gsStmt = $pdo->prepare('
-                    INSERT INTO grado_seccion (grado_id, seccion_id, activo) 
-                    VALUES (:grado_id, :seccion_id, 1) 
-                    ON DUPLICATE KEY UPDATE activo = 1
-                ');
-                $gsStmt->execute(['grado_id' => $gradoId, 'seccion_id' => $seccionId]);
+                    $gsStmt = $pdo->prepare(
+                        'INSERT INTO grado_seccion (grado_id, seccion_id, activo)
+                         VALUES (:grado_id, :seccion_id, TRUE)
+                         ON CONFLICT (grado_id, seccion_id) DO UPDATE SET activo = TRUE'
+                    );
+                    $gsStmt->execute(['grado_id' => $gradoId, 'seccion_id' => $seccionId]);
+                } else {
+                    // Obtener o insertar la sección en la tabla general de secciones
+                    $sStmt = $pdo->prepare('
+                        INSERT INTO seccion (nombre, activo) 
+                        VALUES (:nombre, 1) 
+                        ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), activo = 1
+                    ');
+                    $sStmt->execute(['nombre' => $seccionNombre]);
+                    $seccionId = (int) $pdo->lastInsertId();
+                    if (!$seccionId) {
+                        $sGet = $pdo->prepare('SELECT id FROM seccion WHERE nombre = :nombre');
+                        $sGet->execute(['nombre' => $seccionNombre]);
+                        $seccionId = $sGet->fetchColumn();
+                    }
+
+                    // Vincular la sección al grado específico
+                    $gsStmt = $pdo->prepare('
+                        INSERT INTO grado_seccion (grado_id, seccion_id, activo) 
+                        VALUES (:grado_id, :seccion_id, 1) 
+                        ON DUPLICATE KEY UPDATE activo = 1
+                    ');
+                    $gsStmt->execute(['grado_id' => $gradoId, 'seccion_id' => $seccionId]);
+                }
 
                 $infoGrado = $pdo->prepare('SELECT g.nombre AS grado, n.nombre AS nivel FROM grado g JOIN nivel n ON n.id = g.nivel_id WHERE g.id = :id');
                 $infoGrado->execute(['id' => $gradoId]);
@@ -392,7 +435,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$cursos = $pdo->query('SELECT id, nombre, grado FROM curso WHERE activo = TRUE ORDER BY grado, nombre')->fetchAll();
+$cursos = $pdo->query('SELECT id, nombre, grado, profesor_id FROM curso WHERE activo = TRUE ORDER BY grado, nombre')->fetchAll();
 $periodos = $pdo->query(
     'SELECT id, nombre, fecha_inicio, fecha_fin
      FROM periodo_academico
@@ -586,12 +629,12 @@ foreach ($cursos as $c) {
                         <input type="hidden" name="tab" value="cursos">
                         <input type="hidden" name="action" value="crear_curso">
 
-                        <div class="col-12 col-md-5">
+                        <div class="col-12 col-md-4">
                             <label class="form-label small fw-semibold text-secondary mb-1" for="curso-nombre">Nombre de la Asignatura</label>
                             <input class="form-control" id="curso-nombre" name="nombre" list="cursosSugeridos" placeholder="Ej. Matemática, Comunicación..." maxlength="100" autocomplete="off" required>
                         </div>
 
-                        <div class="col-12 col-md-4">
+                        <div class="col-12 col-md-3">
                             <label class="form-label small fw-semibold text-secondary mb-1" for="curso-grado">Grado Escolar</label>
                             <select class="form-select" id="curso-grado" name="grado" required>
                                 <option value="" selected disabled>-- Selecciona un grado --</option>
@@ -608,7 +651,19 @@ foreach ($cursos as $c) {
                             </select>
                         </div>
 
-                        <div class="col-12 col-md-3 d-flex align-items-end">
+                        <div class="col-12 col-md-3">
+                            <label class="form-label small fw-semibold text-secondary mb-1" for="curso-profesor">Profesor Asignado</label>
+                            <select class="form-select" id="curso-profesor" name="profesor_id">
+                                <option value="">Sin profesor asignado</option>
+                                <?php foreach ($profesoresDocentes as $pd): ?>
+                                    <option value="<?= (int) $pd['id'] ?>">
+                                        <?= htmlspecialchars($pd['nombres']) ?><?= $pd['rol'] === 'profesor' ? ' (Docente)' : '' ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+
+                        <div class="col-12 col-md-2 d-flex align-items-end">
                             <button class="btn btn-primary w-100 d-inline-flex align-items-center justify-content-center gap-2 fw-semibold" type="submit">
                                 <i class="bi bi-plus-lg"></i> Registrar
                             </button>
@@ -660,15 +715,16 @@ foreach ($cursos as $c) {
                     <table class="table table-hover align-middle mb-0" id="tablaCursos">
                         <thead>
                             <tr>
-                                <th style="width: 40%;">Curso / Asignatura</th>
-                                <th style="width: 35%;">Grado y Nivel</th>
-                                <th style="width: 25%; text-align: right;">Acciones</th>
+                                <th style="width: 30%;">Curso / Asignatura</th>
+                                <th style="width: 26%;">Grado y Nivel</th>
+                                <th style="width: 26%;">Profesor Asignado</th>
+                                <th style="width: 18%; text-align: right;">Acciones</th>
                             </tr>
                         </thead>
                         <tbody>
                         <?php if (!$cursos): ?>
                             <tr id="filaSinCursos">
-                                <td colspan="3" class="text-center py-5 text-muted">
+                                <td colspan="4" class="text-center py-5 text-muted">
                                     <i class="bi bi-journal-x fs-1 d-block mb-2 text-secondary opacity-50"></i>
                                     <strong>No hay cursos registrados todavía.</strong>
                                     <p class="small text-muted mb-3">Puedes cargar la malla sugerida del MINEDU o agregar materias una a una.</p>
@@ -688,35 +744,49 @@ foreach ($cursos as $c) {
                             } elseif (stripos($gradoStr, 'inicial') !== false) {
                                 $nivelDetect = 'Inicial';
                             }
+                            $profCursoNombre = $profesoresMapa[(int) ($curso['profesor_id'] ?? 0)] ?? '';
                             ?>
-                            <tr class="curso-fila" data-nivel="<?= htmlspecialchars($nivelDetect) ?>" data-texto="<?= htmlspecialchars(strtolower($curso['nombre'] . ' ' . $curso['grado'])) ?>">
-                                <td colspan="3" class="p-2">
+                            <tr class="curso-fila" data-nivel="<?= htmlspecialchars($nivelDetect) ?>" data-texto="<?= htmlspecialchars(strtolower($curso['nombre'] . ' ' . $curso['grado'] . ' ' . $profCursoNombre)) ?>">
+                                <td colspan="4" class="p-2">
                                     <form method="POST" class="row g-2 align-items-center m-0">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                                         <input type="hidden" name="tab" value="cursos">
                                         <input type="hidden" name="id" value="<?= (int) $curso['id'] ?>">
 
-                                        <div class="col-md-5">
+                                        <div class="col-md-4">
                                             <input class="form-control form-control-sm fw-semibold text-dark" aria-label="Nombre del curso" name="nombre" maxlength="100" value="<?= htmlspecialchars($curso['nombre']) ?>" required>
                                         </div>
-                                        <div class="col-md-4">
+                                        <div class="col-md-3">
                                             <select class="form-select form-select-sm" name="grado" aria-label="Grado del curso" required>
+                                                <?php $coincidioGrado = false; ?>
                                                 <?php foreach ($gradosPorNivel as $nivelNombre => $gradosLista): ?>
                                                     <optgroup label="Nivel <?= htmlspecialchars($nivelNombre) ?>">
                                                         <?php foreach ($gradosLista as $g): ?>
                                                             <?php $valGrado = $nivelNombre . ' - ' . $g['grado_nombre']; ?>
-                                                            <option value="<?= htmlspecialchars($valGrado) ?>" <?= $valGrado === $curso['grado'] || $g['grado_nombre'] === $curso['grado'] ? 'selected' : '' ?>>
+                                                            <?php $esSel = ($valGrado === $curso['grado'] || $g['grado_nombre'] === $curso['grado']); ?>
+                                                            <?php if ($esSel) { $coincidioGrado = true; } ?>
+                                                            <option value="<?= htmlspecialchars($valGrado) ?>" <?= $esSel ? 'selected' : '' ?>>
                                                                 <?= htmlspecialchars($valGrado) ?>
                                                             </option>
                                                         <?php endforeach; ?>
                                                     </optgroup>
                                                 <?php endforeach; ?>
-                                                <?php if (!in_array($curso['grado'], array_column($gradosDb, 'grado_nombre'), true)): ?>
+                                                <?php if (!$coincidioGrado): ?>
                                                     <option value="<?= htmlspecialchars($curso['grado']) ?>" selected><?= htmlspecialchars($curso['grado']) ?></option>
                                                 <?php endif; ?>
                                             </select>
                                         </div>
-                                        <div class="col-md-3 d-flex justify-content-end gap-2">
+                                        <div class="col-md-3">
+                                            <select class="form-select form-select-sm" name="profesor_id" aria-label="Profesor asignado">
+                                                <option value="">Sin profesor asignado</option>
+                                                <?php foreach ($profesoresDocentes as $pd): ?>
+                                                    <option value="<?= (int) $pd['id'] ?>" <?= (int) ($curso['profesor_id'] ?? 0) === (int) $pd['id'] ? 'selected' : '' ?>>
+                                                        <?= htmlspecialchars($pd['nombres']) ?>
+                                                    </option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-2 d-flex justify-content-end gap-2">
                                             <button class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1" name="action" value="actualizar_curso" type="submit" title="Guardar cambios">
                                                 <i class="bi bi-check-lg"></i> Guardar
                                             </button>

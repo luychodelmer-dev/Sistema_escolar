@@ -13,6 +13,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const familyContactFields = document.getElementById('family-contact-fields');
     const familyPrefixes = ['padre', 'madre', 'emergencia'];
     const studentDataInputs = ['nombres', 'apellido_paterno', 'apellido_materno', 'dni'].map((id) => document.getElementById(id));
+    const studentSexoInput = document.getElementById('sexo');
+    const studentCorreoInput = document.getElementById('correo');
     const studentModeRadios = document.querySelectorAll('input[name="modo_estudiante"]');
     const matriculaForm = document.getElementById('matricula-form');
     const bloqueEstudianteDatos = document.getElementById('bloque-estudiante-datos');
@@ -300,6 +302,8 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         const em = document.getElementById('emergencia_parentesco');
         if (em) em.value = '';
+        const emSexo = document.getElementById('emergencia_sexo');
+        if (emSexo) emSexo.value = '';
         document.querySelectorAll('input[name="apoderado_principal"]').forEach((radio) => {
             radio.checked = false;
         });
@@ -319,6 +323,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (prefix === 'emergencia') {
                 const em = document.getElementById('emergencia_parentesco');
                 if (em) em.value = contact.parentesco ?? '';
+                const emSexo = document.getElementById('emergencia_sexo');
+                if (emSexo) emSexo.value = contact.sexo ?? '';
             }
             const radio = document.querySelector(`input[name="apoderado_principal"][value="${prefix}"]`);
             if (radio && (String(contact.id) === selectedResponsibleId || contact.es_apoderado === true || contact.es_apoderado === 't')) {
@@ -339,6 +345,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (clear) input.value = '';
             }
         });
+        if (studentSexoInput && clear) studentSexoInput.value = '';
+        if (studentCorreoInput && clear) studentCorreoInput.value = '';
         if (!existing && clear) {
             estudianteIdInput.value = '';
             clearFamilyData();
@@ -416,6 +424,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (studentDataInputs[1]) studentDataInputs[1].value = estudiante.apellido_paterno;
                         if (studentDataInputs[2]) studentDataInputs[2].value = estudiante.apellido_materno;
                         if (studentDataInputs[3]) studentDataInputs[3].value = estudiante.dni;
+                        if (studentSexoInput) studentSexoInput.value = estudiante.sexo || '';
+                        if (studentCorreoInput) studentCorreoInput.value = estudiante.correo || '';
                         buscarEstudianteInput.value = opcion.textContent;
                         if (estudianteSugerencias) estudianteSugerencias.replaceChildren();
                         syncProgressiveFlow();
@@ -451,6 +461,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (studentDataInputs[1]) studentDataInputs[1].value = student.apellido_paterno;
                 if (studentDataInputs[2]) studentDataInputs[2].value = student.apellido_materno;
                 if (studentDataInputs[3]) studentDataInputs[3].value = student.dni;
+                if (studentSexoInput) studentSexoInput.value = student.sexo || '';
+                if (studentCorreoInput) studentCorreoInput.value = student.correo || '';
             }
             fillFamilyData(data.family, data.last_matricula);
             if (populateHistory) populateAcademicHistory(data.last_matricula);

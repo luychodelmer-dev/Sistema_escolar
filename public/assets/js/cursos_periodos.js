@@ -77,7 +77,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (nivelSelect && previewList) {
         nivelSelect.addEventListener('change', () => {
             const cursos = mallasPreview[nivelSelect.value] || [];
-            previewList.innerHTML = cursos.map(c => `<li>${c}</li>`).join('');
+            const items = cursos.map((c) => {
+                const li = document.createElement('li');
+                li.textContent = c;
+                return li;
+            });
+            previewList.replaceChildren(...items);
         });
     }
 });

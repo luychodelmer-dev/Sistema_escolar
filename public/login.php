@@ -4,6 +4,9 @@ require_once __DIR__ . '/../app/auth.php';
 require_once __DIR__ . '/../app/services/mail_service.php';
 
 $publicPath = defined('PUBLIC_PATH') ? PUBLIC_PATH : '';
+$csrfToken = ensure_csrf_token();
+$turnstileEnabled = is_turnstile_configured();
+$turnstileSiteKey = $turnstileEnabled ? get_turnstile_site_key() : '';
 
 $error = '';
 $errorField = '';
@@ -12,8 +15,22 @@ $correo = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $correo = trim($_POST['correo'] ?? '');
     $password = $_POST['password'] ?? '';
+    $submittedCsrf = $_POST['csrf_token'] ?? '';
+    $clientIp = get_client_ip() ?? 'unknown';
+    $rateKey = $clientIp . '|' . strtolower($correo);
 
-    if ($correo === '' || $password === '') {
+    if (!verify_csrf_token(is_string($submittedCsrf) ? $submittedCsrf : null)) {
+        $error = 'Sesión de formulario expirada o inválida. Recarga la página e inténtalo nuevamente.';
+        $errorField = 'both';
+    } elseif ($turnstileEnabled && !verify_turnstile_token((string) ($_POST['cf-turnstile-response'] ?? ''))) {
+        $error = 'Verificación anti-bots fallida. Completa el control de seguridad e inténtalo de nuevo.';
+        $errorField = 'both';
+    } elseif (($rlIp = check_rate_limit($pdo, 'login_ip', $clientIp, 15, 900))['blocked']
+        || ($correo !== '' && ($rlUser = check_rate_limit($pdo, 'login_user', $rateKey, 5, 900))['blocked'])) {
+        $mins = max(1, (int) ceil(($rlUser['retry_after'] ?? $rlIp['retry_after'] ?? 60) / 60));
+        $error = "Demasiados intentos fallidos. Por seguridad, espera {$mins} minuto(s) antes de volver a intentar.";
+        $errorField = 'both';
+    } elseif ($correo === '' || $password === '') {
         $error = 'Por favor completa tu correo o número de celular y contraseña.';
         if ($correo === '' && $password !== '') {
             $errorField = 'correo';
@@ -23,6 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errorField = 'both';
         }
     } else {
+        rls_enter_auth_flow($pdo);
         $esCorreo = strpos($correo, '@') !== false;
         $usuario = null;
 
@@ -42,13 +60,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = 'Ingresa un correo electrónico válido o un número de celular de 9 dígitos.';
                 $errorField = 'correo';
             } else {
-                $stmt = $pdo->prepare(
-                    "SELECT * FROM usuario
-                     WHERE telefono = :tel
-                        OR REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '') = :tel
-                        OR RIGHT(REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', ''), 9) = :tel
-                     LIMIT 1"
-                );
+                $sqlTel = db_is_pgsql($pdo)
+                    ? "SELECT * FROM usuario
+                       WHERE telefono = :tel
+                          OR REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '', 'g') = :tel
+                          OR RIGHT(REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '', 'g'), 9) = :tel
+                       LIMIT 1"
+                    : "SELECT * FROM usuario
+                       WHERE telefono = :tel
+                          OR REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '') = :tel
+                          OR RIGHT(REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', ''), 9) = :tel
+                       LIMIT 1";
+                $stmt = $pdo->prepare($sqlTel);
                 $stmt->execute(['tel' => $telNorm]);
                 $usuario = $stmt->fetch();
             }
@@ -56,6 +79,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($error === '') {
             if (!$usuario) {
+                record_rate_limit_hit($pdo, 'login_ip', $clientIp, 15, 900);
+                record_rate_limit_hit($pdo, 'login_user', $rateKey, 5, 900);
                 $error = 'La cuenta ingresada no existe o no está asociada al sistema.';
                 $errorField = 'correo';
             } else {
@@ -65,12 +90,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     || $usuario['estado'] === '1';
 
                 if (!$estadoActivo) {
+                    record_rate_limit_hit($pdo, 'login_ip', $clientIp, 15, 900);
+                    record_rate_limit_hit($pdo, 'login_user', $rateKey, 5, 900);
                     $error = 'Esta cuenta se encuentra desactivada o revocada. Comunícate con la Dirección.';
                     $errorField = 'correo';
                 } elseif (!password_verify($password, $usuario['password_hash'])) {
+                    record_rate_limit_hit($pdo, 'login_ip', $clientIp, 15, 900);
+                    record_rate_limit_hit($pdo, 'login_user', $rateKey, 5, 900);
                     $error = 'La contraseña ingresada es incorrecta. Verifica e inténtalo nuevamente.';
                     $errorField = 'password';
                 } else {
+                    clear_rate_limit($pdo, 'login_user', $rateKey);
+                    clear_rate_limit($pdo, 'login_ip', $clientIp);
+
+                    // Prevenir fijación de sesión y limpiar estado temporal previo
+                    if (session_status() === PHP_SESSION_ACTIVE) {
+                        session_regenerate_id(true);
+                    }
+                    unset($_SESSION['recovery_lookup'], $_SESSION['recovery_phone_attempts'], $_SESSION['flash_google_error'], $_SESSION['flash_google_success']);
+
                     // Guardamos los datos clave en la sesión del navegador
                     $_SESSION['user_id'] = $usuario['id'];
                     $_SESSION['nombres'] = $usuario['nombres'];
@@ -78,6 +116,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $_SESSION['p_matricular'] = !empty($usuario['permiso_matricular'] ?? false);
                     $_SESSION['p_cobrar'] = !empty($usuario['permiso_cobrar'] ?? false);
                     $_SESSION['p_editar'] = !empty($usuario['permiso_editar'] ?? false);
+                    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+
+                    // Reafirmar identidad real en PostgreSQL RLS antes de auditar y redirigir
+                    rls_leave_auth_flow($pdo);
                     registrar_auditoria('inicio_sesion', 'Inicio de sesión correcto (' . ($esCorreo ? 'correo' : 'celular') . ').');
 
                     // Persistir inmediatamente la sesión en la cookie firmada (Serverless)
@@ -93,6 +135,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         }
+        rls_leave_auth_flow($pdo);
     }
 }
 ?>
@@ -131,6 +174,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <?php endif; ?>
         
             <form method="POST">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                 <div class="mb-1">
                     <label for="correo" class="visually-hidden">Correo electrónico o número de celular</label>
                     <input type="text" class="form-control<?= in_array($errorField, ['correo', 'both'], true) ? ' is-invalid' : '' ?>" id="correo" name="correo" value="<?= htmlspecialchars($correo ?? '') ?>" placeholder="Correo electrónico o celular" autocomplete="username"<?= in_array($errorField, ['correo', 'both'], true) ? ' autofocus' : '' ?> required>
@@ -142,12 +186,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <button type="button" class="password-toggle" id="togglePassword">Mostrar</button>
                     </div>
                 </div>
+                <?php if ($turnstileEnabled): ?>
+                    <div class="cf-turnstile mb-2" data-sitekey="<?= htmlspecialchars($turnstileSiteKey, ENT_QUOTES, 'UTF-8') ?>" data-theme="light"></div>
+                <?php endif; ?>
                 <button type="submit" class="login-button btn btn-primary w-100 fw-semibold">Ingresar</button>
-                <a class="forgot-link" href="<?= htmlspecialchars($publicPath) ?>recuperar_password.php">¿Olvidaste tu contraseña?</a>
+                <p class="forgot-link text-muted mb-0" style="text-decoration: none; cursor: default;">
+                    ¿Olvidaste tu contraseña? Solicita el cambio a la <strong>Dirección</strong>.
+                </p>
             </form>
         </div>
     </main>
 
+    <?php if ($turnstileEnabled): ?>
+        <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+    <?php endif; ?>
     <script src="<?= htmlspecialchars($publicPath) ?>assets/js/login.js" defer></script>
 </body>
 </html>

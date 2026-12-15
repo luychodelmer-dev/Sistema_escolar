@@ -63,20 +63,21 @@ function solicitar_verificacion_contacto(PDO $pdo, array $usuario, string $tipo)
         : normalize_phone_number((string) ($usuario['telefono'] ?? ''));
 
     if ($tipo === 'correo' && !is_routable_email($destino)) {
-        return ['ok' => false, 'canal' => '', 'mensaje' => '', 'error' => 'Tu cuenta debe tener un correo real activo antes de verificarlo.'];
+        return ['ok' => false, 'canal' => '', 'mensaje' => '', 'error' => 'Tu cuenta debe tener un correo electrónico con formato válido.'];
     }
     if ($tipo === 'telefono' && !is_valid_phone_number($destino)) {
         return ['ok' => false, 'canal' => '', 'mensaje' => '', 'error' => 'Vincula primero un número de celular válido de 9 dígitos.'];
     }
 
     // Anti-spam: 60 segundos entre solicitudes del mismo tipo
+    $hace60s = date('Y-m-d H:i:s', time() - 60);
     $recent = $pdo->prepare(
         "SELECT id FROM verificacion_contacto
          WHERE usuario_id = :uid AND tipo = :tipo AND estado = 'pendiente'
-           AND creado_en > DATE_SUB(NOW(), INTERVAL 60 SECOND)
+           AND creado_en > :hace_60s
          LIMIT 1"
     );
-    $recent->execute(['uid' => $uid, 'tipo' => $tipo]);
+    $recent->execute(['uid' => $uid, 'tipo' => $tipo, 'hace_60s' => $hace60s]);
     if ($recent->fetchColumn()) {
         return ['ok' => false, 'canal' => '', 'mensaje' => '', 'error' => 'Ya generamos un código hace menos de 1 minuto. Revisa o espera un momento antes de pedir otro.'];
     }
@@ -94,17 +95,19 @@ function solicitar_verificacion_contacto(PDO $pdo, array $usuario, string $tipo)
         $canal = is_sms_service_configured() ? 'sms' : 'direccion';
     }
 
+    $expiraEn = date('Y-m-d H:i:s', time() + 15 * 60);
     $ins = $pdo->prepare(
         "INSERT INTO verificacion_contacto (usuario_id, tipo, destino, codigo, token, canal, estado, expira_en)
-         VALUES (:uid, :tipo, :destino, :codigo, :token, :canal, 'pendiente', DATE_ADD(NOW(), INTERVAL 15 MINUTE))"
+         VALUES (:uid, :tipo, :destino, :codigo, :token, :canal, 'pendiente', :expira_en)"
     );
     $ins->execute([
-        'uid'     => $uid,
-        'tipo'    => $tipo,
-        'destino' => $destino,
-        'codigo'  => $codigo,
-        'token'   => $token,
-        'canal'   => $canal,
+        'uid'       => $uid,
+        'tipo'      => $tipo,
+        'destino'   => $destino,
+        'codigo'    => $codigo,
+        'token'     => $token,
+        'canal'     => $canal,
+        'expira_en' => $expiraEn,
     ]);
     $verifId = (int) $pdo->lastInsertId();
 

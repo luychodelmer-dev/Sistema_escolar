@@ -4,6 +4,9 @@ require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
 require_once __DIR__ . '/../../app/pagination.php';
 require_once __DIR__ . '/../../app/services/matricula_service.php';
+require_once __DIR__ . '/../../app/services/persona_service.php';
+
+asegurar_esquema_personas_y_docentes($pdo);
 
 require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
 if (isset($_GET['ajax']) && $_GET['ajax'] === 'cargar_estudiante') {
@@ -19,7 +22,7 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'cargar_estudiante') {
     }
 
     try {
-        $stmt = $pdo->prepare('SELECT id, dni, nombres, apellido_paterno, apellido_materno FROM estudiante WHERE id = :id LIMIT 1');
+        $stmt = $pdo->prepare('SELECT id, dni, nombres, apellido_paterno, apellido_materno, sexo, correo FROM estudiante WHERE id = :id LIMIT 1');
         $stmt->execute(['id' => $id]);
         $student = $stmt->fetch();
         if (!$student) {
@@ -45,7 +48,7 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'cargar_estudiante') {
 
         $famStmt = $pdo->prepare(
             "SELECT er.tipo, er.parentesco, er.es_apoderado,
-                    r.id, r.dni, r.nombres, r.apellido_paterno, r.apellido_materno, r.celular
+                    r.id, r.dni, r.nombres, r.apellido_paterno, r.apellido_materno, r.sexo, r.celular
              FROM estudiante_responsable er
              JOIN responsable r ON r.id = er.responsable_id
              WHERE er.estudiante_id = :id
@@ -62,6 +65,7 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'cargar_estudiante') {
                     'nombres' => $resp['nombres'],
                     'apellido_paterno' => $resp['apellido_paterno'],
                     'apellido_materno' => $resp['apellido_materno'],
+                    'sexo' => $resp['sexo'] ?? '',
                     'celular' => $resp['celular'],
                     'parentesco' => $resp['parentesco'],
                     'es_apoderado' => (bool) $resp['es_apoderado'],
@@ -97,7 +101,8 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'buscar_estudiantes') {
     }
     $stmt = $pdo->prepare(
         'SELECT DISTINCT estudiante.id, estudiante.dni, estudiante.nombres,
-                estudiante.apellido_paterno, estudiante.apellido_materno
+                estudiante.apellido_paterno, estudiante.apellido_materno,
+                estudiante.sexo, estudiante.correo
          FROM estudiante
          LEFT JOIN estudiante_responsable er ON er.estudiante_id = estudiante.id
          LEFT JOIN responsable r ON r.id = er.responsable_id
@@ -183,6 +188,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'apellido_paterno' => trim($_POST['apellido_paterno'] ?? ''),
         'apellido_materno' => trim($_POST['apellido_materno'] ?? ''),
         'dni' => trim($_POST['dni'] ?? ''),
+        'sexo' => trim($_POST['sexo'] ?? ''),
+        'correo' => trim($_POST['correo'] ?? ''),
         'nivel_id' => (int) ($_POST['nivel_id'] ?? 0),
         'grado_id' => (int) ($_POST['grado_id'] ?? 0),
         'seccion_id' => (int) ($_POST['seccion_id'] ?? 0),
@@ -203,6 +210,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'emergencia_apellido_paterno' => trim($_POST['emergencia_apellido_paterno'] ?? ''),
         'emergencia_apellido_materno' => trim($_POST['emergencia_apellido_materno'] ?? ''),
         'emergencia_parentesco' => trim($_POST['emergencia_parentesco'] ?? ''),
+        'emergencia_sexo' => trim($_POST['emergencia_sexo'] ?? ''),
         'emergencia_celular' => trim($_POST['emergencia_celular'] ?? ''),
     ];
     foreach ([
@@ -221,7 +229,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $estudianteExistente = null;
     if ($estudianteId !== null) {
-        $existingStudentStmt = $pdo->prepare('SELECT id, dni, nombres, apellido_paterno, apellido_materno FROM estudiante WHERE id = :id');
+        $existingStudentStmt = $pdo->prepare('SELECT id, dni, nombres, apellido_paterno, apellido_materno, sexo, correo FROM estudiante WHERE id = :id');
         $existingStudentStmt->execute(['id' => $estudianteId]);
         $estudianteExistente = $existingStudentStmt->fetch();
         if (!$estudianteExistente) {
@@ -229,6 +237,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             foreach (['dni', 'nombres', 'apellido_paterno', 'apellido_materno'] as $campo) {
                 $datos[$campo] = $estudianteExistente[$campo];
+            }
+            if ($datos['sexo'] === '') {
+                $datos['sexo'] = (string) ($estudianteExistente['sexo'] ?? '');
+            }
+            if ($datos['correo'] === '') {
+                $datos['correo'] = (string) ($estudianteExistente['correo'] ?? '');
             }
         }
     }
@@ -285,6 +299,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Selecciona un padre, madre o contacto de emergencia como responsable de esta matrícula.';
     } elseif (!preg_match('/^\d{8}$/', $datos['dni'])) {
         $error = 'El DNI debe tener 8 números.';
+    } elseif (!es_sexo_valido_o_vacio($datos['sexo'])) {
+        $error = 'Selecciona un sexo válido para el estudiante.';
+    } elseif ($datos['correo'] !== '' && !filter_var($datos['correo'], FILTER_VALIDATE_EMAIL)) {
+        $error = 'El correo institucional del estudiante no tiene un formato válido.';
     } elseif ($datos['anio'] < 2020 || $datos['anio'] > 2100) {
         $error = 'El año de matrícula no es válido.';
     } else {
@@ -333,55 +351,94 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $studentId = (int) $estudianteExistente['id'];
                 $pdo->prepare(
                     "UPDATE estudiante
-                     SET estado_academico = 'Activo', actualizado_en = CURRENT_TIMESTAMP
-                     WHERE id = :id AND estado_academico IN ('Promovido', 'Repitente', 'Recuperación', 'Retirado', 'Trasladado')"
-                )->execute(['id' => $studentId]);
+                     SET estado_academico = 'Activo',
+                         sexo = COALESCE(NULLIF(:sexo, ''), sexo),
+                         correo = COALESCE(NULLIF(:correo, ''), correo),
+                         actualizado_en = CURRENT_TIMESTAMP
+                     WHERE id = :id"
+                )->execute([
+                    'sexo' => normalizar_sexo($datos['sexo']) ?? '',
+                    'correo' => $datos['correo'],
+                    'id' => $studentId,
+                ]);
             } else {
-                $studentStmt = $pdo->prepare('INSERT INTO estudiante (dni, nombres, apellido_paterno, apellido_materno) VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno)');
+                $studentStmt = $pdo->prepare('INSERT INTO estudiante (dni, nombres, apellido_paterno, apellido_materno, sexo, correo) VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :sexo, :correo)');
                 $studentStmt->execute([
                     'dni' => $datos['dni'],
                     'nombres' => $datos['nombres'],
                     'apellido_paterno' => $datos['apellido_paterno'],
                     'apellido_materno' => $datos['apellido_materno'],
+                    'sexo' => normalizar_sexo($datos['sexo']),
+                    'correo' => $datos['correo'] !== '' ? $datos['correo'] : null,
                 ]);
                 $studentId = (int) $pdo->lastInsertId();
             }
+            $esPg = db_is_pgsql($pdo);
             $primaryResponsibleId = null;
             $clearPrimaryStmt = $pdo->prepare(
-                'UPDATE estudiante_responsable SET es_apoderado = 0 WHERE estudiante_id = :estudiante_id'
+                'UPDATE estudiante_responsable SET es_apoderado = FALSE WHERE estudiante_id = :estudiante_id'
             );
             $clearPrimaryStmt->execute(['estudiante_id' => $studentId]);
 
             foreach ([
-                ['dni' => 'padre_dni', 'nombres' => 'padre_nombres', 'apellido_paterno' => 'padre_apellido_paterno', 'apellido_materno' => 'padre_apellido_materno', 'celular' => 'padre_celular', 'tipo' => 'padre', 'parentesco' => 'Padre'],
-                ['dni' => 'madre_dni', 'nombres' => 'madre_nombres', 'apellido_paterno' => 'madre_apellido_paterno', 'apellido_materno' => 'madre_apellido_materno', 'celular' => 'madre_celular', 'tipo' => 'madre', 'parentesco' => 'Madre'],
-                ['dni' => 'emergencia_dni', 'nombres' => 'emergencia_nombres', 'apellido_paterno' => 'emergencia_apellido_paterno', 'apellido_materno' => 'emergencia_apellido_materno', 'celular' => 'emergencia_celular', 'tipo' => 'emergencia', 'parentesco' => $datos['emergencia_parentesco']],
+                ['dni' => 'padre_dni', 'nombres' => 'padre_nombres', 'apellido_paterno' => 'padre_apellido_paterno', 'apellido_materno' => 'padre_apellido_materno', 'celular' => 'padre_celular', 'sexo' => 'Masculino', 'tipo' => 'padre', 'parentesco' => 'Padre'],
+                ['dni' => 'madre_dni', 'nombres' => 'madre_nombres', 'apellido_paterno' => 'madre_apellido_paterno', 'apellido_materno' => 'madre_apellido_materno', 'celular' => 'madre_celular', 'sexo' => 'Femenino', 'tipo' => 'madre', 'parentesco' => 'Madre'],
+                ['dni' => 'emergencia_dni', 'nombres' => 'emergencia_nombres', 'apellido_paterno' => 'emergencia_apellido_paterno', 'apellido_materno' => 'emergencia_apellido_materno', 'celular' => 'emergencia_celular', 'sexo' => normalizar_sexo($datos['emergencia_sexo']), 'tipo' => 'emergencia', 'parentesco' => $datos['emergencia_parentesco']],
             ] as $contact) {
                 if ($datos[$contact['dni']] === '') {
                     continue;
                 }
-                $responsibleStmt = $pdo->prepare(
-                    "INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, celular)
-                     VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :celular)
-                     ON DUPLICATE KEY UPDATE
-                        id = LAST_INSERT_ID(id),
-                        nombres = VALUES(nombres),
-                        apellido_paterno = VALUES(apellido_paterno),
-                        apellido_materno = COALESCE(NULLIF(VALUES(apellido_materno), ''), apellido_materno),
-                        celular = COALESCE(NULLIF(VALUES(celular), ''), celular)"
-                );
-                $responsibleStmt->execute(['dni' => $datos[$contact['dni']], 'nombres' => $datos[$contact['nombres']], 'apellido_paterno' => $datos[$contact['apellido_paterno']], 'apellido_materno' => $datos[$contact['apellido_materno']], 'celular' => $datos[$contact['celular']]]);
-                $responsibleId = (int) $pdo->lastInsertId();
+                $sqlRespMat = $esPg
+                    ? "INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, sexo, celular)
+                       VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :sexo, :celular)
+                       ON CONFLICT (dni) DO UPDATE SET
+                           nombres = EXCLUDED.nombres,
+                           apellido_paterno = EXCLUDED.apellido_paterno,
+                           apellido_materno = COALESCE(NULLIF(EXCLUDED.apellido_materno, ''), responsable.apellido_materno),
+                           sexo = COALESCE(EXCLUDED.sexo, responsable.sexo),
+                           celular = COALESCE(NULLIF(EXCLUDED.celular, ''), responsable.celular)
+                       RETURNING id"
+                    : "INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, sexo, celular)
+                       VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :sexo, :celular)
+                       ON DUPLICATE KEY UPDATE
+                          id = LAST_INSERT_ID(id),
+                          nombres = VALUES(nombres),
+                          apellido_paterno = VALUES(apellido_paterno),
+                          apellido_materno = COALESCE(NULLIF(VALUES(apellido_materno), ''), apellido_materno),
+                          sexo = COALESCE(VALUES(sexo), sexo),
+                          celular = COALESCE(NULLIF(VALUES(celular), ''), celular)";
+                $responsibleStmt = $pdo->prepare($sqlRespMat);
+                $responsibleStmt->execute([
+                    'dni' => $datos[$contact['dni']],
+                    'nombres' => $datos[$contact['nombres']],
+                    'apellido_paterno' => $datos[$contact['apellido_paterno']],
+                    'apellido_materno' => $datos[$contact['apellido_materno']],
+                    'sexo' => $contact['sexo'],
+                    'celular' => $datos[$contact['celular']],
+                ]);
+                $responsibleId = $esPg ? (int) $responsibleStmt->fetchColumn() : (int) $pdo->lastInsertId();
                 $esPrincipal = $contact['tipo'] === $primaryType;
-                $linkStmt = $pdo->prepare(
-                    'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo, es_apoderado)
-                     VALUES (:estudiante_id, :responsable_id, :parentesco, :tipo, :es_apoderado)
-                     ON DUPLICATE KEY UPDATE
-                        parentesco = VALUES(parentesco),
-                        tipo = VALUES(tipo),
-                        es_apoderado = VALUES(es_apoderado)'
-                );
-                $linkStmt->execute(['estudiante_id' => $studentId, 'responsable_id' => $responsibleId, 'parentesco' => mb_strtoupper($contact['parentesco'] ?: 'Contacto de emergencia', 'UTF-8'), 'tipo' => $contact['tipo'], 'es_apoderado' => $esPrincipal ? 1 : 0]);
+                $sqlLinkMat = $esPg
+                    ? 'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo, es_apoderado)
+                       VALUES (:estudiante_id, :responsable_id, :parentesco, :tipo, :es_apoderado)
+                       ON CONFLICT (estudiante_id, responsable_id) DO UPDATE SET
+                           parentesco = EXCLUDED.parentesco,
+                           tipo = EXCLUDED.tipo,
+                           es_apoderado = EXCLUDED.es_apoderado'
+                    : 'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo, es_apoderado)
+                       VALUES (:estudiante_id, :responsable_id, :parentesco, :tipo, :es_apoderado)
+                       ON DUPLICATE KEY UPDATE
+                          parentesco = VALUES(parentesco),
+                          tipo = VALUES(tipo),
+                          es_apoderado = VALUES(es_apoderado)';
+                $linkStmt = $pdo->prepare($sqlLinkMat);
+                $linkStmt->execute([
+                    'estudiante_id' => $studentId,
+                    'responsable_id' => $responsibleId,
+                    'parentesco' => mb_strtoupper($contact['parentesco'] ?: 'Contacto de emergencia', 'UTF-8'),
+                    'tipo' => $contact['tipo'],
+                    'es_apoderado' => db_bool($pdo, $esPrincipal),
+                ]);
                 if ($esPrincipal) {
                     $primaryResponsibleId = $responsibleId;
                 }
@@ -432,7 +489,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $detail = trim($exception->getMessage());
             error_log('Error al guardar matrícula: ' . $detail);
-            $error = str_contains(strtolower($detail), 'duplicate entry') || $exception->getCode() === '23000'
+            $error = str_contains(strtolower($detail), 'duplicate entry') || in_array((string) $exception->getCode(), ['23000', '23505'], true)
                 ? 'Ese estudiante ya tiene una matrícula registrada para ese año.'
                 : 'No se pudo guardar la matrícula. Verifica los datos e inténtalo nuevamente.';
         }
@@ -709,6 +766,16 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
             <div class="col-md-4"><label class="form-label required" for="apellido_paterno">Apellido paterno</label><input class="form-control" id="apellido_paterno" name="apellido_paterno" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST['apellido_paterno'] ?? '') ?>" required></div>
             <div class="col-md-4"><label class="form-label required" for="apellido_materno">Apellido materno</label><input class="form-control" id="apellido_materno" name="apellido_materno" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST['apellido_materno'] ?? '') ?>" required></div>
             <div class="col-md-3"><label class="form-label required" for="dni">DNI</label><input class="form-control" id="dni" name="dni" inputmode="numeric" maxlength="8" pattern="\d{8}" placeholder="8 dígitos" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST['dni'] ?? '') ?>" required></div>
+            <div class="col-md-3">
+                <label class="form-label" for="sexo">Sexo</label>
+                <?php $selSexo = normalizar_sexo($_POST['sexo'] ?? '') ?? ''; ?>
+                <select class="form-select" id="sexo" name="sexo">
+                    <option value="">Seleccionar</option>
+                    <option value="Masculino" <?= $selSexo === 'Masculino' ? 'selected' : '' ?>>Masculino</option>
+                    <option value="Femenino" <?= $selSexo === 'Femenino' ? 'selected' : '' ?>>Femenino</option>
+                </select>
+            </div>
+            <div class="col-md-6"><label class="form-label" for="correo">Correo institucional</label><input type="email" class="form-control font-monospace" id="correo" name="correo" maxlength="150" placeholder="estudiante@divinomaestro.edu.pe" value="<?= htmlspecialchars($_POST['correo'] ?? '') ?>"></div>
         </div>
         <div class="col-12" id="hint-paso-1">
             <div class="step-hint"><i class="bi bi-arrow-down-circle text-primary me-1"></i> Completa los nombres, apellidos y DNI (8 dígitos) del estudiante para continuar con <strong>Nivel, Grado y Sección</strong>.</div>
@@ -776,6 +843,15 @@ if (($_GET['ajax'] ?? '') === 'tabla') {
                     <div class="col-md-3"><label class="form-label" for="<?= $prefix ?>_apellido_materno">Apellido materno</label><input class="form-control" id="<?= $prefix ?>_apellido_materno" name="<?= $prefix ?>_apellido_materno" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST[$prefix . '_apellido_materno'] ?? '') ?>"></div>
                     <?php if ($prefix === 'emergencia'): ?>
                         <div class="col-md-3"><label class="form-label" for="emergencia_parentesco">Parentesco</label><input class="form-control" id="emergencia_parentesco" name="emergencia_parentesco" style="text-transform: uppercase;" placeholder="Abuela, tío..." value="<?= htmlspecialchars($_POST['emergencia_parentesco'] ?? '') ?>"></div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="emergencia_sexo">Sexo</label>
+                            <?php $selEmSexo = normalizar_sexo($_POST['emergencia_sexo'] ?? '') ?? ''; ?>
+                            <select class="form-select" id="emergencia_sexo" name="emergencia_sexo">
+                                <option value="">Seleccionar</option>
+                                <option value="Masculino" <?= $selEmSexo === 'Masculino' ? 'selected' : '' ?>>Masculino</option>
+                                <option value="Femenino" <?= $selEmSexo === 'Femenino' ? 'selected' : '' ?>>Femenino</option>
+                            </select>
+                        </div>
                     <?php endif; ?>
                     <div class="col-md-3"><label class="form-label" for="<?= $prefix ?>_celular">Celular</label><input class="form-control" id="<?= $prefix ?>_celular" name="<?= $prefix ?>_celular" minlength="9" maxlength="9" pattern="[0-9]{9}" style="text-transform: uppercase;" value="<?= htmlspecialchars($_POST[$prefix . '_celular'] ?? '') ?>"></div>
                 </fieldset>

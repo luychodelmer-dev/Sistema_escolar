@@ -20,8 +20,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'elimi
         http_response_code(400);
         exit('El registro de auditoría no es válido.');
     }
+    $infoStmt = $pdo->prepare('SELECT accion, usuario_id FROM auditoria_movimiento WHERE id = :id LIMIT 1');
+    $infoStmt->execute(['id' => $auditId]);
+    $origAudit = $infoStmt->fetch();
+
     $deleteAudit = $pdo->prepare('DELETE FROM auditoria_movimiento WHERE id = :id');
     $deleteAudit->execute(['id' => $auditId]);
+    if ($origAudit) {
+        registrar_auditoria(
+            'eliminar_auditoria',
+            "Eliminó registro de auditoría #{$auditId} (acción original: {$origAudit['accion']})."
+        );
+    }
     header('Location: auditoria.php');
     exit;
 }
@@ -56,9 +66,9 @@ if (is_string($fechaInicio) && $fechaInicio !== '' && DateTime::createFromFormat
     $conditions[] = 'a.creado_en >= :fecha_inicio';
     $params['fecha_inicio'] = $fechaInicio;
 }
-if (is_string($fechaFin) && $fechaFin !== '' && DateTime::createFromFormat('!Y-m-d', $fechaFin)) {
-    $conditions[] = 'a.creado_en < DATE_ADD(CAST(:fecha_fin AS DATE), INTERVAL 1 DAY)';
-    $params['fecha_fin'] = $fechaFin;
+if (is_string($fechaFin) && $fechaFin !== '' && ($dtFin = DateTimeImmutable::createFromFormat('!Y-m-d', $fechaFin))) {
+    $conditions[] = 'a.creado_en < :fecha_fin_excl';
+    $params['fecha_fin_excl'] = $dtFin->modify('+1 day')->format('Y-m-d');
 }
 $validatedUsuarioId = is_string($usuarioId)
     ? filter_var($usuarioId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])

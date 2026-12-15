@@ -10,13 +10,12 @@ require_once __DIR__ . '/../app/services/google_oauth_service.php';
 
 $publicPath = defined('PUBLIC_PATH') ? PUBLIC_PATH : '';
 $modo = (string) ($_GET['modo'] ?? 'vincular');
-if (!in_array($modo, ['vincular', 'recuperar'], true)) {
-    $modo = 'vincular';
+if ($modo !== 'vincular') {
+    header("Location: {$publicPath}login.php");
+    exit;
 }
 
-$fallbackUrl = $modo === 'vincular'
-    ? "{$publicPath}asistente/verificar_contacto.php"
-    : "{$publicPath}recuperar_password.php";
+$fallbackUrl = "{$publicPath}asistente/verificar_contacto.php";
 
 if (!is_google_oauth_configured()) {
     $_SESSION['flash_google_error'] = 'La API de Google OAuth 2.0 aún no está configurada en el servidor (GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET).';
@@ -27,6 +26,7 @@ if (!is_google_oauth_configured()) {
 
 $targetUid = 0;
 $loginHint = '';
+rls_enter_auth_flow($pdo);
 
 if ($modo === 'vincular') {
     if (empty($_SESSION['user_id'])) {

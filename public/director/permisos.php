@@ -5,9 +5,11 @@ require_once __DIR__ . '/../../app/header.php';
 require_once __DIR__ . '/../../app/services/mail_service.php';
 require_once __DIR__ . '/../../app/services/verification_service.php';
 require_once __DIR__ . '/../../app/services/google_oauth_service.php';
+require_once __DIR__ . '/../../app/services/persona_service.php';
 
 require_director();
 asegurar_esquema_google_usuario($pdo);
+asegurar_esquema_personas_y_docentes($pdo);
 
 // Esquema de permisos ya definido en database/schema_mysql.sql
 
@@ -18,10 +20,11 @@ $moduloPorCodigo = [
     'p_matricular' => ['modulo' => 'matriculas', 'icono' => 'bi-journal-check', 'orden' => 4],
     'p_cursos_periodos' => ['modulo' => 'matriculas', 'icono' => 'bi-calendar3-range', 'orden' => 5],
     'p_calificar' => ['modulo' => 'calificaciones', 'icono' => 'bi-card-checklist', 'orden' => 6],
-    'p_cierre_academico' => ['modulo' => 'calificaciones', 'icono' => 'bi-award', 'orden' => 7],
-    'p_cobrar' => ['modulo' => 'pagos', 'icono' => 'bi-cash-coin', 'orden' => 8],
-    'p_reportes_caja' => ['modulo' => 'pagos', 'icono' => 'bi-file-earmark-spreadsheet', 'orden' => 9],
-    'p_auditoria' => ['modulo' => 'auditoria', 'icono' => 'bi-shield-shaded', 'orden' => 10],
+    'p_asistencias' => ['modulo' => 'calificaciones', 'icono' => 'bi-calendar2-check', 'orden' => 7],
+    'p_cierre_academico' => ['modulo' => 'calificaciones', 'icono' => 'bi-award', 'orden' => 8],
+    'p_cobrar' => ['modulo' => 'pagos', 'icono' => 'bi-cash-coin', 'orden' => 9],
+    'p_reportes_caja' => ['modulo' => 'pagos', 'icono' => 'bi-file-earmark-spreadsheet', 'orden' => 10],
+    'p_auditoria' => ['modulo' => 'auditoria', 'icono' => 'bi-shield-shaded', 'orden' => 11],
 ];
 
 try {
@@ -109,14 +112,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Selecciona permisos válidos.');
             }
 
-            $syncPermisos = static function (int $id) use ($pdo, $seleccionados): void {
+            $syncPermisos = static function (int $id, ?array $listaIds = null) use ($pdo, $seleccionados): void {
+                $idsAplicar = $listaIds ?? $seleccionados;
                 $delete = $pdo->prepare('DELETE FROM usuario_permisos WHERE usuario_id = :usuario_id');
                 $delete->execute(['usuario_id' => $id]);
                 $insert = $pdo->prepare(
                     'INSERT INTO usuario_permisos (usuario_id, permiso_id, otorgado_por)
                      VALUES (:usuario_id, :permiso_id, :otorgado_por)'
                 );
-                foreach ($seleccionados as $permisoId) {
+                foreach ($idsAplicar as $permisoId) {
                     $insert->execute([
                         'usuario_id' => $id,
                         'permiso_id' => $permisoId,
@@ -125,21 +129,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             };
 
+            $permisosDocenteIds = array_values(array_map(
+                static fn (array $p): int => (int) $p['id'],
+                array_filter($permisos, static fn (array $p): bool => in_array($p['codigo'], ['p_calificar', 'p_asistencias'], true))
+            ));
+
             $pdo->beginTransaction();
             if ($action === 'create') {
                 $nombres = trim($_POST['nombres'] ?? '');
+                $sexoRaw = trim((string) ($_POST['sexo'] ?? ''));
+                $sexoNuevo = normalizar_sexo($sexoRaw);
                 $correo = trim($_POST['correo'] ?? '');
                 $telefono = normalize_phone_number((string) ($_POST['telefono'] ?? ''));
                 $password = $_POST['password'] ?? '';
                 $rolNuevo = (string) ($_POST['rol'] ?? 'asistente');
-                if (!in_array($rolNuevo, ['asistente', 'director', 'hiperadmin'], true)) {
+                if (!in_array($rolNuevo, ['asistente', 'profesor', 'director', 'hiperadmin'], true)) {
                     throw new RuntimeException('Tipo de cuenta inválido.');
+                }
+                if (!es_sexo_valido_o_vacio($sexoRaw)) {
+                    throw new RuntimeException('Selecciona un sexo válido (Masculino o Femenino).');
                 }
                 if ($nombres === '' || mb_strlen($nombres) > 150 || strlen($password) < 8) {
                     throw new RuntimeException('Completa un nombre válido y contraseña de al menos 8 caracteres.');
                 }
                 if (!is_routable_email($correo)) {
-                    throw new RuntimeException('Condición obligatoria: ingresa un correo electrónico institucional o personal real y activo (no se permiten dominios locales o ficticios).');
+                    throw new RuntimeException('Ingresa un correo electrónico con formato válido (puede ser institucional o interno creado por administración).');
                 }
                 if (!is_valid_phone_number($telefono)) {
                     throw new RuntimeException('Ingresa un número de teléfono celular válido vinculado (9 dígitos, ej. 987654321).');
@@ -155,10 +169,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('Ese número de teléfono ya está vinculado a otra cuenta.');
                 }
                 $stmt = $pdo->prepare(
-                    "INSERT INTO usuario (nombres, correo, telefono, password_hash, rol) VALUES (:nombres, :correo, :telefono, :password_hash, :rol)"
+                    "INSERT INTO usuario (nombres, sexo, correo, telefono, correo_verificado, correo_verificado_en, password_hash, rol)
+                     VALUES (:nombres, :sexo, :correo, :telefono, TRUE, CURRENT_TIMESTAMP, :password_hash, :rol)"
                 );
                 $stmt->execute([
                     'nombres' => $nombres,
+                    'sexo' => $sexoNuevo,
                     'correo' => $correo,
                     'telefono' => $telefono,
                     'password_hash' => password_hash($password, PASSWORD_DEFAULT),
@@ -167,29 +183,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $usuarioId = (int) $pdo->lastInsertId();
                 if ($rolNuevo === 'asistente') {
                     $syncPermisos($usuarioId);
+                } elseif ($rolNuevo === 'profesor') {
+                    $syncPermisos($usuarioId, $permisosDocenteIds);
                 }
                 $pdo->commit();
-                $rolLabelAudit = $rolNuevo === 'hiperadmin' ? 'Superusuario' : ($rolNuevo === 'director' ? 'Director' : 'Asistente');
-                registrar_auditoria($rolNuevo === 'asistente' ? 'asistente_creado' : 'superusuario_creado', "{$rolLabelAudit} creado: {$nombres} ({$correo}, Tel: {$telefono}).");
-                $verifMsg = '';
-                if (is_email_service_configured()) {
-                    $envioVerif = solicitar_verificacion_contacto($pdo, ['id' => $usuarioId, 'nombres' => $nombres, 'correo' => $correo, 'telefono' => $telefono], 'correo');
-                    if ($envioVerif['ok']) {
-                        $verifMsg = ' Se envió un correo de confirmación al usuario.';
-                    }
-                }
-                $mensaje = "{$rolLabelAudit} creado correctamente con correo real y teléfono vinculado." . $verifMsg;
+                $rolLabelAudit = match ($rolNuevo) {
+                    'hiperadmin' => 'Superusuario',
+                    'director' => 'Director',
+                    'profesor' => 'Profesor',
+                    default => 'Asistente',
+                };
+                $accionAudit = match ($rolNuevo) {
+                    'asistente' => 'asistente_creado',
+                    'profesor' => 'profesor_creado',
+                    default => 'superusuario_creado',
+                };
+                registrar_auditoria($accionAudit, "{$rolLabelAudit} creado: {$nombres} ({$correo}, Tel: {$telefono}).");
+                $mensaje = "{$rolLabelAudit} creado correctamente con correo asignado por administración.";
             } else {
                 if (!$usuarioId) {
-                    throw new RuntimeException('Asistente inválido.');
+                    throw new RuntimeException('Usuario inválido.');
                 }
-                $stmt = $pdo->prepare("SELECT nombres, correo FROM usuario WHERE id = :id AND rol = 'asistente'");
+                $stmt = $pdo->prepare("SELECT nombres, correo, rol FROM usuario WHERE id = :id AND rol IN ('asistente', 'profesor')");
                 $stmt->execute(['id' => $usuarioId]);
                 $asistente = $stmt->fetch();
                 if (!$asistente) {
-                    throw new RuntimeException('Asistente inválido.');
+                    throw new RuntimeException('Usuario inválido.');
                 }
-                $syncPermisos($usuarioId);
+                if ($asistente['rol'] === 'profesor') {
+                    // Los profesores únicamente pueden contar con permisos de notas y asistencias
+                    $soloDocentes = array_values(array_intersect($seleccionados, $permisosDocenteIds));
+                    $syncPermisos($usuarioId, $soloDocentes ?: $permisosDocenteIds);
+                } else {
+                    $syncPermisos($usuarioId);
+                }
                 $pdo->commit();
                 registrar_auditoria('cambio_permisos', "Permisos actualizados para {$asistente['nombres']} ({$asistente['correo']}).");
                 $mensaje = 'Permisos actualizados correctamente.';
@@ -198,7 +225,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($action === 'revoke' && $usuarioId === (int) ($_SESSION['user_id'] ?? 0)) {
                 throw new RuntimeException('No puedes revocar tu propia cuenta activa.');
             }
-            $uTargetStmt = $pdo->prepare("SELECT id, nombres, rol FROM usuario WHERE id = :id AND rol IN ('asistente', 'director', 'hiperadmin')");
+            $uTargetStmt = $pdo->prepare("SELECT id, nombres, rol FROM usuario WHERE id = :id AND rol IN ('asistente', 'profesor', 'director', 'hiperadmin')");
             $uTargetStmt->execute(['id' => $usuarioId]);
             $uTarget = $uTargetStmt->fetch();
             if (!$uTarget) {
@@ -227,7 +254,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($newPassword !== $confirmPassword) {
                 throw new RuntimeException('Las contraseñas no coinciden.');
             }
-            $stmt = $pdo->prepare("SELECT nombres, correo, rol FROM usuario WHERE id = :id AND rol IN ('asistente', 'director', 'hiperadmin')");
+            $stmt = $pdo->prepare("SELECT nombres, correo, rol FROM usuario WHERE id = :id AND rol IN ('asistente', 'profesor', 'director', 'hiperadmin')");
             $stmt->execute(['id' => $usuarioId]);
             $usuarioTarget = $stmt->fetch();
             if (!$usuarioTarget) {
@@ -246,18 +273,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'update_contact' && $usuarioId) {
             $correo = trim((string) ($_POST['correo'] ?? ''));
             $telefono = normalize_phone_number((string) ($_POST['telefono'] ?? ''));
+            $sexoRaw = trim((string) ($_POST['sexo'] ?? ''));
+            if (!es_sexo_valido_o_vacio($sexoRaw)) {
+                throw new RuntimeException('Selecciona un sexo válido (Masculino o Femenino).');
+            }
+            $sexoAct = normalizar_sexo($sexoRaw);
             if (!is_routable_email($correo)) {
-                throw new RuntimeException('Condición obligatoria: ingresa un correo electrónico real y activo.');
+                throw new RuntimeException('Ingresa un correo electrónico con formato válido.');
             }
             if (!is_valid_phone_number($telefono)) {
                 throw new RuntimeException('Ingresa un número de teléfono celular válido (9 dígitos, ej. 987654321).');
             }
 
             $esPropiaCuenta = ($usuarioId === (int) ($_SESSION['user_id'] ?? 0));
-            $targetStmt = $pdo->prepare("SELECT id, nombres, correo, telefono, rol FROM usuario WHERE id = :id");
+            $targetStmt = $pdo->prepare("SELECT id, nombres, sexo, correo, telefono, rol FROM usuario WHERE id = :id");
             $targetStmt->execute(['id' => $usuarioId]);
             $targetUser = $targetStmt->fetch();
-            if (!$targetUser || (!$esPropiaCuenta && !in_array($targetUser['rol'], ['asistente', 'director', 'hiperadmin'], true))) {
+            if (!$targetUser || (!$esPropiaCuenta && !in_array($targetUser['rol'], ['asistente', 'profesor', 'director', 'hiperadmin'], true))) {
                 throw new RuntimeException('No tienes permiso para modificar los datos de esta cuenta.');
             }
 
@@ -278,10 +310,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $upd = $pdo->prepare(
                 'UPDATE usuario
-                 SET correo = :correo,
+                 SET sexo = :sexo,
+                     correo = :correo,
                      telefono = :telefono,
-                     correo_verificado = CASE WHEN :cambio_correo THEN FALSE ELSE correo_verificado END,
-                     correo_verificado_en = CASE WHEN :cambio_correo THEN NULL ELSE correo_verificado_en END,
+                     correo_verificado = CASE WHEN :cambio_correo THEN TRUE ELSE correo_verificado END,
+                     correo_verificado_en = CASE WHEN :cambio_correo THEN CURRENT_TIMESTAMP ELSE correo_verificado_en END,
                      google_sub = CASE WHEN :cambio_correo THEN NULL ELSE google_sub END,
                      google_email = CASE WHEN :cambio_correo THEN NULL ELSE google_email END,
                      google_vinculado_en = CASE WHEN :cambio_correo THEN NULL ELSE google_vinculado_en END,
@@ -290,6 +323,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      actualizado_en = CURRENT_TIMESTAMP
                  WHERE id = :id'
             );
+            $upd->bindValue(':sexo', $sexoAct, $sexoAct === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
             $upd->bindValue(':correo', $correo);
             $upd->bindValue(':telefono', $telefono);
             $upd->bindValue(':cambio_correo', $cambioCorreo, PDO::PARAM_BOOL);
@@ -307,7 +341,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             registrar_auditoria('actualizar_contacto_usuario', "Actualizó correo ({$correo}) y teléfono ({$telefono}) de {$targetUser['nombres']}.", $usuarioId);
-            $mensaje = "Correo real y teléfono vinculados actualizados para {$targetUser['nombres']}.";
+            $mensaje = "Correo y teléfono actualizados para {$targetUser['nombres']}.";
         } elseif ($action === 'aprobar_verif_telefono') {
             $verifId = filter_var($_POST['verificacion_id'] ?? 0, FILTER_VALIDATE_INT);
             if ($verifId) {
@@ -344,11 +378,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$usuarioActualStmt = $pdo->prepare('SELECT id, nombres, correo, telefono, rol, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado, google_sub, google_email FROM usuario WHERE id = :id LIMIT 1');
+$usuarioActualStmt = $pdo->prepare('SELECT id, nombres, sexo, correo, telefono, rol, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado, google_sub, google_email FROM usuario WHERE id = :id LIMIT 1');
 $usuarioActualStmt->execute(['id' => (int) ($_SESSION['user_id'] ?? 0)]);
 $usuarioActual = $usuarioActualStmt->fetch();
-$directivos = $pdo->query("SELECT id, nombres, correo, telefono, rol, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado, google_sub, google_email FROM usuario WHERE rol IN ('director', 'hiperadmin') ORDER BY (rol = 'hiperadmin') DESC, nombres")->fetchAll();
-$asistentes = $pdo->query("SELECT id, nombres, correo, telefono, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado, google_sub, google_email FROM usuario WHERE rol = 'asistente' ORDER BY nombres")->fetchAll();
+$directivos = $pdo->query("SELECT id, nombres, sexo, correo, telefono, rol, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado, google_sub, google_email FROM usuario WHERE rol IN ('director', 'hiperadmin') ORDER BY (rol = 'hiperadmin') DESC, nombres")->fetchAll();
+$profesores = $pdo->query("SELECT id, nombres, sexo, correo, telefono, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado, google_sub, google_email FROM usuario WHERE rol = 'profesor' ORDER BY nombres")->fetchAll();
+$asistentes = $pdo->query("SELECT id, nombres, sexo, correo, telefono, estado, COALESCE(correo_verificado, FALSE) AS correo_verificado, COALESCE(telefono_verificado, FALSE) AS telefono_verificado, google_sub, google_email FROM usuario WHERE rol = 'asistente' ORDER BY nombres")->fetchAll();
+$cursosPorProfesor = [];
+foreach ($pdo->query('SELECT profesor_id, nombre, grado FROM curso WHERE activo = TRUE AND profesor_id IS NOT NULL ORDER BY grado, nombre')->fetchAll() as $cProf) {
+    $cursosPorProfesor[(int) $cProf['profesor_id']][] = $cProf;
+}
 try {
     $asignaciones = $pdo->query(
         'SELECT asignacion.usuario_id, permiso.id AS permiso_id, permiso.codigo, permiso.nombre, COALESCE(permiso.modulo, \'general\') AS modulo
@@ -377,37 +416,51 @@ foreach ($asignaciones as $asignacion) {
     ];
 }
 
+$ahoraTs = time();
+$ahoraSql = date('Y-m-d H:i:s', $ahoraTs);
 $solicitudesPendientes = [];
 try {
-    $solicitudesPendientes = $pdo->query(
+    $solStmt = $pdo->prepare(
         "SELECT s.id, s.usuario_id, s.codigo, s.ip_solicitud, s.creado_en, s.expira_en,
-                GREATEST(0, TIMESTAMPDIFF(MINUTE, NOW(), s.expira_en)) AS min_restantes,
                 u.nombres, u.correo, u.telefono, u.rol
          FROM solicitud_reseteo_password s
          JOIN usuario u ON u.id = s.usuario_id
          WHERE s.estado = 'pendiente'
-           AND s.expira_en > NOW()
+           AND s.expira_en > :ahora
            AND COALESCE(s.canal, 'direccion') = 'direccion'
-           AND u.rol IN ('asistente', 'director', 'hiperadmin')
+           AND u.rol IN ('asistente', 'profesor', 'director', 'hiperadmin')
          ORDER BY s.creado_en DESC"
-    )->fetchAll();
+    );
+    $solStmt->execute(['ahora' => $ahoraSql]);
+    $solicitudesPendientes = $solStmt->fetchAll();
+    foreach ($solicitudesPendientes as &$solItem) {
+        $expTs = strtotime((string) ($solItem['expira_en'] ?? '')) ?: $ahoraTs;
+        $solItem['min_restantes'] = max(0, (int) floor(($expTs - $ahoraTs) / 60));
+    }
+    unset($solItem);
 } catch (Throwable $e) {
     $solicitudesPendientes = [];
 }
 
 $verifTelefonosPendientes = [];
 try {
-    $verifTelefonosPendientes = $pdo->query(
-        "SELECT v.id, v.usuario_id, v.destino, v.codigo, v.creado_en,
-                GREATEST(0, TIMESTAMPDIFF(MINUTE, NOW(), v.expira_en)) AS min_restantes,
+    $vtStmt = $pdo->prepare(
+        "SELECT v.id, v.usuario_id, v.destino, v.codigo, v.creado_en, v.expira_en,
                 u.nombres, u.correo
          FROM verificacion_contacto v
          JOIN usuario u ON u.id = v.usuario_id
          WHERE v.tipo = 'telefono'
            AND v.estado = 'pendiente'
-           AND v.expira_en > NOW()
+           AND v.expira_en > :ahora
          ORDER BY v.creado_en DESC"
-    )->fetchAll();
+    );
+    $vtStmt->execute(['ahora' => $ahoraSql]);
+    $verifTelefonosPendientes = $vtStmt->fetchAll();
+    foreach ($verifTelefonosPendientes as &$vtItem) {
+        $expTs = strtotime((string) ($vtItem['expira_en'] ?? '')) ?: $ahoraTs;
+        $vtItem['min_restantes'] = max(0, (int) floor(($expTs - $ahoraTs) / 60));
+    }
+    unset($vtItem);
 } catch (Throwable) {
     $verifTelefonosPendientes = [];
 }
@@ -632,18 +685,18 @@ try {
         $miCorreoVerif = ($usuarioActual['correo_verificado'] === true || $usuarioActual['correo_verificado'] === 't' || $usuarioActual['correo_verificado'] === 1 || $usuarioActual['correo_verificado'] === '1');
         $miTelVerif = ($usuarioActual['telefono_verificado'] === true || $usuarioActual['telefono_verificado'] === 't' || $usuarioActual['telefono_verificado'] === 1 || $usuarioActual['telefono_verificado'] === '1');
         ?>
-        <section class="card form-card mb-4 <?= (!$miCorreoReal || !$miTelefonoOk || !$miCorreoVerif || !$miTelVerif) ? 'border-warning' : '' ?>">
+        <section class="card form-card mb-4 <?= (!$miCorreoReal || !$miTelefonoOk || !$miTelVerif) ? 'border-warning' : '' ?>">
             <div class="card-body p-4">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
                     <div>
                         <h2 class="h6 fw-bold mb-0 text-dark d-flex align-items-center gap-2">
-                            <i class="bi bi-person-check-fill text-primary"></i> Mi Correo Real y Teléfono de Recuperación (<?= htmlspecialchars($usuarioActual['nombres']) ?>)
+                            <i class="bi bi-person-check-fill text-primary"></i> Mi Correo Institucional y Teléfono de Contacto (<?= htmlspecialchars($usuarioActual['nombres']) ?>)
                         </h2>
-                        <small class="text-muted">Mantén un correo institucional real activo y tu número de celular vinculado y verificado.</small>
+                        <small class="text-muted">Correo asignado en el sistema y número de celular vinculado.</small>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        <span class="badge <?= $miCorreoVerif ? 'bg-success-subtle text-success border-success-subtle' : 'bg-warning-subtle text-warning-emphasis border-warning-subtle' ?> border px-2 py-1">
-                            Correo: <?= $miCorreoVerif ? 'Verificado' : 'Sin verificar' ?>
+                        <span class="badge bg-success-subtle text-success border-success-subtle border px-2 py-1">
+                            Correo: Asignado
                         </span>
                         <span class="badge <?= $miTelVerif ? 'bg-success-subtle text-success border-success-subtle' : 'bg-warning-subtle text-warning-emphasis border-warning-subtle' ?> border px-2 py-1">
                             Celular: <?= $miTelVerif ? 'Verificado' : 'Sin verificar' ?>
@@ -658,7 +711,7 @@ try {
                     <input type="hidden" name="action" value="update_contact">
                     <input type="hidden" name="usuario_id" value="<?= (int) $usuarioActual['id'] ?>">
                     <div class="col-md-5">
-                        <label class="form-label small fw-semibold" for="mi_correo">Correo institucional / real <span class="text-danger">*</span></label>
+                        <label class="form-label small fw-semibold" for="mi_correo">Correo institucional / acceso <span class="text-danger">*</span></label>
                         <input class="form-control font-monospace" id="mi_correo" name="correo" type="email" maxlength="150" required value="<?= htmlspecialchars($usuarioActual['correo'] ?? '') ?>" placeholder="director@divinomaestro.edu.pe">
                     </div>
                     <div class="col-md-4">
@@ -678,7 +731,7 @@ try {
     <section class="card form-card mb-4">
         <div class="card-body p-4 p-md-5">
             <h2 class="h5 fw-bold mb-3 pb-2 border-bottom text-dark d-flex align-items-center gap-2">
-                <i class="bi bi-person-plus-fill text-primary"></i> Registrar Usuario (Asistente o Superusuario)
+                <i class="bi bi-person-plus-fill text-primary"></i> Registrar Usuario (Asistente, Profesor o Superusuario)
             </h2>
             <form method="POST" class="row g-3">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($tokenCsrf) ?>">
@@ -687,18 +740,27 @@ try {
                     <label class="form-label" for="rol_nuevo">Tipo de Cuenta <span class="text-danger">*</span></label>
                     <select class="form-select fw-semibold" id="rol_nuevo" name="rol" required>
                         <option value="asistente" selected>Asistente (Permisos granulares)</option>
+                        <option value="profesor">Profesor / Docente (Solo Notas y Asistencia)</option>
                         <option value="hiperadmin">Superusuario (Mismas funciones del Director)</option>
                         <option value="director">Director (Acceso total igual al Director)</option>
                     </select>
                 </div>
-                <div class="col-md-8">
+                <div class="col-md-5">
                     <label class="form-label" for="nombres">Nombre Completo <span class="text-danger">*</span></label>
                     <input class="form-control" id="nombres" name="nombres" maxlength="150" required placeholder="Ej: Juan Silva Morales">
                 </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="sexo_nuevo">Sexo <span class="text-danger">*</span></label>
+                    <select class="form-select" id="sexo_nuevo" name="sexo" required>
+                        <option value="">Seleccionar...</option>
+                        <option value="Masculino">Masculino</option>
+                        <option value="Femenino">Femenino</option>
+                    </select>
+                </div>
                 <div class="col-md-4">
-                    <label class="form-label" for="correo">Correo Real Institucional / Activo <span class="text-danger">*</span></label>
-                    <input class="form-control font-monospace" id="correo" name="correo" type="email" maxlength="150" autocomplete="username" required placeholder="nombre@divinomaestro.edu.pe">
-                    <div class="form-text small">Condición fija: debe ser un correo real activo para recuperar contraseña.</div>
+                    <label class="form-label" for="correo">Correo de Acceso (creado por administración) <span class="text-danger">*</span></label>
+                    <input class="form-control font-monospace" id="correo" name="correo" type="email" maxlength="150" autocomplete="username" required placeholder="usuario@divinomaestro.local">
+                    <div class="form-text small">Puedes asignar cualquier correo institucional o interno creado por Dirección.</div>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label" for="telefono">Teléfono Celular Vinculado <span class="text-danger">*</span></label>
@@ -708,6 +770,12 @@ try {
                 <div class="col-md-4">
                     <label class="form-label" for="password">Contraseña Inicial <span class="text-danger">*</span></label>
                     <input class="form-control font-monospace" id="password" name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="Mínimo 8 caracteres">
+                </div>
+                <div class="col-12 d-none" id="aviso-profesor">
+                    <div class="alert alert-info bg-info-subtle text-info-emphasis border-0 small mb-0 d-flex align-items-center gap-2">
+                        <i class="bi bi-mortarboard-fill fs-5"></i>
+                        <span><strong>Perfil Docente Restringido:</strong> al crear este profesor se asignarán automáticamente <strong>únicamente</strong> los permisos de <strong>Registrar Calificaciones</strong> y <strong>Registrar Asistencias</strong> para los cursos que se le asignen en <em>Cursos y Periodos</em>.</span>
+                    </div>
                 </div>
                 <div class="col-12 d-none" id="aviso-superusuario">
                     <div class="alert alert-primary bg-primary-subtle text-primary-emphasis border-0 small mb-0 d-flex align-items-center gap-2">
@@ -857,7 +925,7 @@ try {
                                 <td class="pe-4">
                                     <div class="d-inline-flex flex-wrap gap-2 align-items-center">
                                         <button type="button" class="btn btn-outline-info btn-sm px-3 fw-semibold text-dark" style="border-radius: 8px; font-size: 0.9rem;"
-                                                onclick="abrirModalContacto(<?= (int)$dir['id'] ?>, '<?= htmlspecialchars(addslashes($dir['nombres'])) ?>', '<?= htmlspecialchars(addslashes($dir['correo'])) ?>', '<?= htmlspecialchars(addslashes((string) ($dir['telefono'] ?? ''))) ?>')">
+                                                onclick="abrirModalContacto(<?= (int)$dir['id'] ?>, '<?= htmlspecialchars(addslashes($dir['nombres'])) ?>', '<?= htmlspecialchars(addslashes($dir['correo'])) ?>', '<?= htmlspecialchars(addslashes((string) ($dir['telefono'] ?? ''))) ?>', '<?= htmlspecialchars(addslashes((string) ($dir['sexo'] ?? ''))) ?>')">
                                             <i class="bi bi-person-lines-fill"></i> Contacto
                                         </button>
                                         <button type="button" class="btn btn-outline-warning btn-sm px-3 fw-semibold text-dark" style="border-radius: 8px; font-size: 0.9rem;"
@@ -891,6 +959,131 @@ try {
         </div>
     </section>
 
+    <section class="card form-card mb-4">
+        <div class="card-header bg-white py-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h2 class="h5 fw-bold mb-0 text-dark d-flex align-items-center gap-2">
+                    <i class="bi bi-mortarboard-fill text-info"></i> Profesores Registrados (Notas y Asistencia)
+                </h2>
+                <small class="text-muted">Solo acceden a registrar calificaciones y asistencias de sus cursos asignados.</small>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <a href="/asistente/cursos_periodos.php" class="btn btn-sm btn-outline-primary fw-semibold">
+                    <i class="bi bi-book-half me-1"></i> Asignar cursos
+                </a>
+                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-3 py-1"><?= count($profesores) ?> docente(s)</span>
+            </div>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th class="ps-4" style="min-width: 220px;">Profesor</th>
+                            <th style="min-width: 240px;">Cursos Asignados</th>
+                            <th style="min-width: 190px;">Permisos</th>
+                            <th style="min-width: 100px;">Acceso</th>
+                            <th class="pe-4" style="min-width: 200px;">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($profesores as $prof): ?>
+                            <?php
+                            $profCorreoVerif = ($prof['correo_verificado'] === true || $prof['correo_verificado'] === 't' || $prof['correo_verificado'] === 1 || $prof['correo_verificado'] === '1');
+                            $profTelVerif = ($prof['telefono_verificado'] === true || $prof['telefono_verificado'] === 't' || $prof['telefono_verificado'] === 1 || $prof['telefono_verificado'] === '1');
+                            $cursosProf = $cursosPorProfesor[(int) $prof['id']] ?? [];
+                            $pListProf = array_values($mapa[$prof['id']] ?? []);
+                            ?>
+                            <tr>
+                                <td class="ps-4">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <strong class="text-dark fs-6"><?= htmlspecialchars($prof['nombres']) ?></strong>
+                                        <?php if (!empty($prof['sexo'])): ?>
+                                            <span class="badge bg-light text-secondary border" style="font-size: 0.72rem;"><?= htmlspecialchars((string) $prof['sexo']) ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="text-muted small font-monospace mt-1">
+                                        <i class="bi bi-envelope me-1"></i><?= htmlspecialchars($prof['correo']) ?>
+                                        <?php if ($profCorreoVerif): ?>
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle ms-1" style="font-size: 0.7rem;"><i class="bi bi-patch-check-fill"></i> Verificado</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="small font-monospace mt-1 <?= !empty($prof['telefono']) ? 'text-primary' : 'text-warning-emphasis' ?>">
+                                        <i class="bi bi-phone me-1"></i><?= !empty($prof['telefono']) ? htmlspecialchars($prof['telefono']) : 'Sin teléfono' ?>
+                                        <?php if ($profTelVerif): ?>
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle ms-1" style="font-size: 0.7rem;">Verificado</span>
+                                        <?php endif; ?>
+                                    </div>
+                                </td>
+                                <td>
+                                    <?php if ($cursosProf): ?>
+                                        <div class="d-flex flex-wrap gap-1">
+                                            <?php foreach ($cursosProf as $cp): ?>
+                                                <span class="badge bg-light text-dark border fw-normal">
+                                                    <strong><?= htmlspecialchars($cp['nombre']) ?></strong> · <?= htmlspecialchars($cp['grado']) ?>
+                                                </span>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    <?php else: ?>
+                                        <span class="text-muted small fst-italic">Sin cursos asignados aún</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <div class="d-flex flex-wrap gap-1">
+                                        <?php if ($pListProf): ?>
+                                            <?php foreach ($pListProf as $pInfo): ?>
+                                                <span class="badge badge-modulo-<?= htmlspecialchars($pInfo['modulo'] ?? 'calificaciones') ?> fw-semibold" style="font-size: 0.76rem;">
+                                                    <?= htmlspecialchars($pInfo['nombre']) ?>
+                                                </span>
+                                            <?php endforeach; ?>
+                                        <?php else: ?>
+                                            <span class="text-muted small fst-italic">Sin permisos</span>
+                                        <?php endif; ?>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="badge <?= $prof['estado'] ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-secondary-subtle text-secondary' ?> fs-6">
+                                        <?= $prof['estado'] ? 'Activo' : 'Revocado' ?>
+                                    </span>
+                                </td>
+                                <td class="pe-4">
+                                    <div class="d-inline-flex flex-wrap gap-2 align-items-center">
+                                        <button type="button" class="btn btn-outline-info btn-sm px-3 fw-semibold text-dark" style="border-radius: 8px; font-size: 0.9rem;"
+                                                onclick="abrirModalContacto(<?= (int) $prof['id'] ?>, '<?= htmlspecialchars(addslashes($prof['nombres'])) ?>', '<?= htmlspecialchars(addslashes($prof['correo'])) ?>', '<?= htmlspecialchars(addslashes((string) ($prof['telefono'] ?? ''))) ?>', '<?= htmlspecialchars(addslashes((string) ($prof['sexo'] ?? ''))) ?>')">
+                                            <i class="bi bi-person-lines-fill"></i> Contacto
+                                        </button>
+                                        <button type="button" class="btn btn-outline-warning btn-sm px-3 fw-semibold text-dark" style="border-radius: 8px; font-size: 0.9rem;"
+                                                onclick="abrirModalReset(<?= (int) $prof['id'] ?>, '<?= htmlspecialchars(addslashes($prof['nombres'])) ?>', '<?= htmlspecialchars(addslashes($prof['correo'])) ?>')">
+                                            <i class="bi bi-key-fill text-warning"></i> Clave
+                                        </button>
+                                        <form method="POST" class="d-inline">
+                                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($tokenCsrf) ?>">
+                                            <input type="hidden" name="usuario_id" value="<?= (int) $prof['id'] ?>">
+                                            <?php if ($prof['estado']): ?>
+                                                <input type="hidden" name="action" value="revoke">
+                                                <button class="btn btn-outline-danger btn-sm px-3 fw-semibold" style="border-radius: 8px; font-size: 0.9rem;" type="submit">
+                                                    <i class="bi bi-slash-circle"></i> Revocar
+                                                </button>
+                                            <?php else: ?>
+                                                <input type="hidden" name="action" value="restore">
+                                                <button class="btn btn-outline-success btn-sm px-3 fw-semibold" style="border-radius: 8px; font-size: 0.9rem;" type="submit">
+                                                    <i class="bi bi-arrow-clockwise"></i> Restaurar
+                                                </button>
+                                            <?php endif; ?>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php if (!$profesores): ?>
+                            <tr><td colspan="5" class="text-center text-muted py-4">Todavía no hay profesores registrados. Crea uno arriba seleccionando "Profesor / Docente".</td></tr>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
     <section class="card form-card">
         <div class="card-header bg-white py-3 px-4 border-bottom">
             <h2 class="h5 fw-bold mb-0 text-dark d-flex align-items-center gap-2">
@@ -916,15 +1109,16 @@ try {
                                     $asisCorreoVerif = ($asistente['correo_verificado'] === true || $asistente['correo_verificado'] === 't' || $asistente['correo_verificado'] === 1 || $asistente['correo_verificado'] === '1');
                                     $asisTelVerif = ($asistente['telefono_verificado'] === true || $asistente['telefono_verificado'] === 't' || $asistente['telefono_verificado'] === 1 || $asistente['telefono_verificado'] === '1');
                                     ?>
-                                    <strong class="text-dark fs-6"><?= htmlspecialchars($asistente['nombres']) ?></strong>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <strong class="text-dark fs-6"><?= htmlspecialchars($asistente['nombres']) ?></strong>
+                                        <?php if (!empty($asistente['sexo'])): ?>
+                                            <span class="badge bg-light text-secondary border" style="font-size: 0.72rem;"><?= htmlspecialchars((string) $asistente['sexo']) ?></span>
+                                        <?php endif; ?>
+                                    </div>
                                     <div class="text-muted small font-monospace mt-1">
                                         <i class="bi bi-envelope me-1"></i><?= htmlspecialchars($asistente['correo']) ?>
-                                        <?php if (!is_routable_email((string) $asistente['correo'])): ?>
-                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1" style="font-size: 0.7rem;">Correo no real</span>
-                                        <?php elseif ($asisCorreoVerif): ?>
-                                            <span class="badge bg-success-subtle text-success border border-success-subtle ms-1" style="font-size: 0.7rem;"><i class="bi bi-patch-check-fill"></i> Verificado</span>
-                                        <?php else: ?>
-                                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1" style="font-size: 0.7rem;">Sin verificar</span>
+                                        <?php if ($asisCorreoVerif): ?>
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle ms-1" style="font-size: 0.7rem;"><i class="bi bi-patch-check-fill"></i> Habilitado</span>
                                         <?php endif; ?>
                                         <?php if (!empty($asistente['google_sub'])): ?>
                                             <span class="badge bg-light text-dark border ms-1" style="font-size: 0.7rem;" title="<?= htmlspecialchars((string) ($asistente['google_email'] ?? '')) ?>"><i class="bi bi-google text-danger"></i> Google</span>
@@ -1013,7 +1207,7 @@ try {
                                             </form>
                                         </details>
                                         <button type="button" class="btn btn-outline-info btn-sm px-3 fw-semibold text-dark" style="border-radius: 8px; font-size: 0.9rem;"
-                                                onclick="abrirModalContacto(<?= (int)$asistente['id'] ?>, '<?= htmlspecialchars(addslashes($asistente['nombres'])) ?>', '<?= htmlspecialchars(addslashes($asistente['correo'])) ?>', '<?= htmlspecialchars(addslashes((string) ($asistente['telefono'] ?? ''))) ?>')">
+                                                onclick="abrirModalContacto(<?= (int)$asistente['id'] ?>, '<?= htmlspecialchars(addslashes($asistente['nombres'])) ?>', '<?= htmlspecialchars(addslashes($asistente['correo'])) ?>', '<?= htmlspecialchars(addslashes((string) ($asistente['telefono'] ?? ''))) ?>', '<?= htmlspecialchars(addslashes((string) ($asistente['sexo'] ?? ''))) ?>')">
                                             <i class="bi bi-person-lines-fill"></i> Contacto
                                         </button>
                                         <button type="button" class="btn btn-outline-warning btn-sm px-3 fw-semibold text-dark" style="border-radius: 8px; font-size: 0.9rem;"
@@ -1059,7 +1253,7 @@ try {
                 <input type="hidden" name="usuario_id" id="modalContactUsuarioId" value="">
                 <div class="modal-header bg-light border-bottom py-3 px-4">
                     <h5 class="modal-title fw-bold text-dark d-flex align-items-center gap-2 mb-0" id="editContactModalLabel">
-                        <i class="bi bi-person-lines-fill text-info"></i> Actualizar Correo Real y Teléfono
+                        <i class="bi bi-person-lines-fill text-info"></i> Actualizar Correo y Teléfono
                     </h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                 </div>
@@ -1069,8 +1263,16 @@ try {
                         <div class="fw-bold text-dark fs-6" id="modalContactNombre">-</div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label" for="modalContactCorreo">Correo Real Institucional / Activo <span class="text-danger">*</span></label>
-                        <input type="email" class="form-control font-monospace" id="modalContactCorreo" name="correo" maxlength="150" required placeholder="nombre@divinomaestro.edu.pe">
+                        <label class="form-label" for="modalContactSexo">Sexo</label>
+                        <select class="form-select" id="modalContactSexo" name="sexo">
+                            <option value="">Sin especificar</option>
+                            <option value="Masculino">Masculino</option>
+                            <option value="Femenino">Femenino</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="modalContactCorreo">Correo Electrónico <span class="text-danger">*</span></label>
+                        <input type="email" class="form-control font-monospace" id="modalContactCorreo" name="correo" maxlength="150" required placeholder="usuario@divinomaestro.local">
                     </div>
                     <div class="mb-2">
                         <label class="form-label" for="modalContactTelefono">Teléfono Celular Vinculado <span class="text-danger">*</span></label>

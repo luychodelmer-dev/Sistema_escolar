@@ -29,6 +29,13 @@ $filtroTipo = trim($_GET['tipo'] ?? 'principales'); // 'principales' o 'todos'
 $busqueda = trim($_GET['buscar'] ?? '');
 
 // Construcción de la consulta de padrón
+$aggEstudiantes = db_is_pgsql($pdo)
+    ? "STRING_AGG(DISTINCT CONCAT(e.apellido_paterno, ' ', e.apellido_materno, ', ', e.nombres, ' (', g.nombre, ' \"', s.nombre, '\")'), ' ; ')"
+    : "GROUP_CONCAT(DISTINCT CONCAT(e.apellido_paterno, ' ', e.apellido_materno, ', ', e.nombres, ' (', g.nombre, ' \"', s.nombre, '\")') SEPARATOR ' ; ')";
+$aggDnis = db_is_pgsql($pdo)
+    ? "STRING_AGG(DISTINCT e.dni, ', ')"
+    : "GROUP_CONCAT(DISTINCT e.dni SEPARATOR ', ')";
+
 $sql = "
     SELECT r.id AS responsable_id, r.dni AS responsable_dni,
            r.nombres AS responsable_nombres,
@@ -38,8 +45,8 @@ $sql = "
            COALESCE(r.direccion, 'No registrada') AS responsable_direccion,
            COALESCE(r.nro_tarjeta_apafa, '-') AS tarjeta_apafa,
            MAX(er.parentesco) AS parentesco,
-           GROUP_CONCAT(DISTINCT CONCAT(e.apellido_paterno, ' ', e.apellido_materno, ', ', e.nombres, ' (', g.nombre, ' \"', s.nombre, '\")') SEPARATOR ' ; ') AS estudiantes_cargo,
-           GROUP_CONCAT(DISTINCT e.dni SEPARATOR ', ') AS estudiantes_dnis,
+           {$aggEstudiantes} AS estudiantes_cargo,
+           {$aggDnis} AS estudiantes_dnis,
            COUNT(DISTINCT e.id) AS total_hijos
     FROM responsable r
     JOIN estudiante_responsable er ON er.responsable_id = r.id

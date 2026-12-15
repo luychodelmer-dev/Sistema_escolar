@@ -114,6 +114,8 @@ $h = static fn ($value): string => htmlspecialchars((string) ($value ?? '-'), EN
                 <dd class="col-sm-9 fw-semibold"><?= $h($responsable['apellido_paterno'] . ' ' . ($responsable['apellido_materno'] ?? '')) ?></dd>
                 <dt class="col-sm-3">DNI</dt>
                 <dd class="col-sm-9"><span class="badge bg-light text-dark border fs-6 font-monospace"><?= $h($responsable['dni']) ?></span></dd>
+                <dt class="col-sm-3">Sexo</dt>
+                <dd class="col-sm-9"><?= $h(!empty($responsable['sexo']) ? $responsable['sexo'] : 'No registrado') ?></dd>
                 <dt class="col-sm-3">Celular Principal</dt>
                 <dd class="col-sm-9">
                     <?php $cel = $responsable['celular_actual'] ?: $responsable['celular']; ?>

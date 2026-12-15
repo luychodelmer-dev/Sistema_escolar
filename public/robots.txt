@@ -1,0 +1,12 @@
+User-agent: *
+Disallow: /director/
+Disallow: /asistente/
+Disallow: /api/
+Disallow: /app/
+Disallow: /config/
+Disallow: /database/
+Disallow: /login.php
+Disallow: /recuperar_password.php
+Disallow: /google_oauth.php
+Disallow: /google_callback.php
+Disallow: /verificar_contacto.php

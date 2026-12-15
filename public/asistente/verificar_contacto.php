@@ -4,7 +4,7 @@ require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
 require_once __DIR__ . '/../../app/services/verification_service.php';
 
-require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
+require_auth(['asistente', 'profesor', 'director', 'hiperadmin', 'administrador']);
 
 $usuarioId = (int) ($_SESSION['user_id'] ?? 0);
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($action === 'actualizar_correo') {
                 $nuevoCorreo = trim((string) ($_POST['correo'] ?? ''));
                 if (!is_routable_email($nuevoCorreo)) {
-                    throw new RuntimeException('Debes ingresar un correo electrónico institucional o personal real y activo.');
+                    throw new RuntimeException('Debes ingresar un correo electrónico con formato válido.');
                 }
                 $dup = $pdo->prepare('SELECT 1 FROM usuario WHERE LOWER(TRIM(correo)) = LOWER(:correo) AND id <> :id');
                 $dup->execute(['correo' => $nuevoCorreo, 'id' => $usuarioId]);
@@ -151,7 +151,7 @@ $esDirectivo = in_array(strtolower((string) ($usuario['rol'] ?? '')), ['director
             <h1 class="h3 fw-bold mb-1 text-dark d-flex align-items-center gap-2">
                 <i class="bi bi-shield-check text-primary"></i> Verificación de Correo y Teléfono
             </h1>
-            <p class="text-muted mb-0 small">Confirma tu correo institucional real y tu número celular para habilitar la recuperación segura de tu cuenta.</p>
+            <p class="text-muted mb-0 small">Actualiza tu correo de acceso asignado por administración o tu número de celular vinculado.</p>
         </div>
         <a href="<?= htmlspecialchars(panel_home_path()) ?>" class="btn btn-outline-secondary d-inline-flex align-items-center gap-2 px-3 py-2" style="border-radius: 10px;">
             <i class="bi bi-arrow-left"></i> Volver al panel
@@ -180,8 +180,8 @@ $esDirectivo = in_array(strtolower((string) ($usuario['rol'] ?? '')), ['director
                     <div class="d-flex align-items-center gap-2">
                         <span class="verify-icon bg-primary-subtle text-primary"><i class="bi bi-envelope-check-fill"></i></span>
                         <div>
-                            <h2 class="h5 fw-bold mb-0 text-dark">Correo Electrónico Real</h2>
-                            <small class="text-muted">Condición fija para cuentas del sistema</small>
+                            <h2 class="h5 fw-bold mb-0 text-dark">Correo Electrónico de Acceso</h2>
+                            <small class="text-muted">Correo institucional o asignado por administración</small>
                         </div>
                     </div>
                     <?php if ($usuario['correo_verificado']): ?>

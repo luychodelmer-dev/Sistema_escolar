@@ -39,40 +39,14 @@ function mail_dns_available(): bool
 }
 
 /**
- * Verifica si el correo es real y enrutable (descarta dominios locales, ficticios, temporales y sin MX/A).
+ * Valida el formato del correo electrónico (permite correos institucionales o internos creados por administración).
  */
 function is_routable_email(string $email): bool
 {
     $email = trim($email);
-    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        return false;
-    }
-    $domain = strtolower((string) substr(strrchr($email, '@') ?: '', 1));
-    if ($domain === '' || strpos($domain, '.') === false) {
-        return false;
-    }
-
-    foreach (['.local', '.localhost', '.invalid', '.test', '.example', '.lan', '.home'] as $blockedSuffix) {
-        if (str_ends_with($domain, $blockedSuffix)) {
-            return false;
-        }
-    }
-
-    $blockedDomains = [
-        'example.com', 'example.org', 'example.net',
-        'test.com', 'prueba.com', 'correo.com', 'falso.com', 'colegio.com',
-        'mailinator.com', 'yopmail.com', 'tempmail.com', '10minutemail.com',
-        'guerrillamail.com', 'trashmail.com', 'dispostable.com',
-    ];
-    if (in_array($domain, $blockedDomains, true)) {
-        return false;
-    }
-
-    if (mail_dns_available()) {
-        return @checkdnsrr($domain, 'MX') || @checkdnsrr($domain, 'A');
-    }
-
-    return true;
+    return $email !== ''
+        && mb_strlen($email, 'UTF-8') <= 150
+        && filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
 }
 
 /**
@@ -153,7 +127,39 @@ function mask_person_name(string $fullName): string
  */
 function asegurar_columna_telefono_usuario(PDO $pdo): void
 {
-    // Esquema ya definido en database/schema_mysql.sql
+    if (strtolower((string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME)) !== 'pgsql') {
+        return;
+    }
+    try {
+        $pdo->exec(<<<'SQL'
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono VARCHAR(20);
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS correo_verificado BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS correo_verificado_en TIMESTAMP;
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono_verificado BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono_verificado_en TIMESTAMP;
+CREATE UNIQUE INDEX IF NOT EXISTS usuario_telefono_unique
+    ON usuario (telefono)
+    WHERE telefono IS NOT NULL AND telefono <> '';
+CREATE TABLE IF NOT EXISTS verificacion_contacto (
+    id BIGSERIAL PRIMARY KEY,
+    usuario_id BIGINT NOT NULL REFERENCES usuario(id) ON DELETE CASCADE,
+    tipo VARCHAR(20) NOT NULL CHECK (tipo IN ('correo', 'telefono')),
+    destino VARCHAR(150) NOT NULL,
+    codigo VARCHAR(10) NOT NULL,
+    token VARCHAR(64) NOT NULL UNIQUE,
+    canal VARCHAR(30) NOT NULL DEFAULT 'correo',
+    estado VARCHAR(20) NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'verificado', 'expirado', 'cancelado')),
+    intentos_fallidos INT NOT NULL DEFAULT 0,
+    creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expira_en TIMESTAMP NOT NULL,
+    verificado_en TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_verificacion_contacto_usuario ON verificacion_contacto(usuario_id, tipo, estado);
+CREATE INDEX IF NOT EXISTS idx_verificacion_contacto_token ON verificacion_contacto(token);
+SQL);
+    } catch (Throwable) {
+        // Estructura ya actualizada
+    }
 }
 
 /**
@@ -195,16 +201,26 @@ function mail_http_post_json(string $url, array $headers, array $payload): array
         return ['ok' => false, 'status' => 0, 'error' => 'No se pudo serializar el correo.'];
     }
 
+    if (stripos($url, 'https://') !== 0) {
+        return ['ok' => false, 'status' => 0, 'error' => 'Solo se permiten conexiones HTTPS.'];
+    }
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
-        curl_setopt_array($ch, [
+        $opts = [
             CURLOPT_POST           => true,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_POSTFIELDS     => $jsonBody,
             CURLOPT_TIMEOUT        => 10,
             CURLOPT_CONNECTTIMEOUT => 5,
-        ]);
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_FOLLOWLOCATION => false,
+        ];
+        if (defined('CURLPROTO_HTTPS')) {
+            $opts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTPS;
+        }
+        curl_setopt_array($ch, $opts);
         $response = curl_exec($ch);
         $status   = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr  = curl_error($ch);
@@ -231,15 +247,19 @@ function mail_http_post_json(string $url, array $headers, array $payload): array
  */
 function http_stream_request(string $method, string $url, array $headers = [], string $body = '', int $timeout = 10): array
 {
+    if (stripos($url, 'https://') !== 0) {
+        return ['ok' => false, 'status' => 0, 'body' => '', 'error' => 'Solo se permiten conexiones HTTPS.'];
+    }
     if (!in_array('https', stream_get_wrappers(), true)) {
         return ['ok' => false, 'status' => 0, 'body' => '', 'error' => 'El entorno PHP no tiene habilitado cURL ni OpenSSL/HTTPS.'];
     }
 
     $httpOpts = [
-        'method'        => strtoupper($method),
-        'header'        => implode("\r\n", $headers) . ($headers ? "\r\n" : ''),
-        'ignore_errors' => true,
-        'timeout'       => $timeout,
+        'method'          => strtoupper($method),
+        'header'          => implode("\r\n", $headers) . ($headers ? "\r\n" : ''),
+        'ignore_errors'   => true,
+        'timeout'         => $timeout,
+        'follow_location' => 0,
     ];
     if ($body !== '') {
         $httpOpts['content'] = $body;

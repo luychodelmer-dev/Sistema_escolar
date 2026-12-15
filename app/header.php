@@ -15,7 +15,12 @@ function panel_home_path(): string
 function render_app_header(string $homePath, string $logoutPath, string $activeModule = ''): void
 {
     $role = $_SESSION['rol'] ?? 'director';
-    $roleLabel = $role === 'hiperadmin' ? 'Hiperadministrador' : ($role === 'director' ? 'Dirección' : 'Asistente');
+    $roleLabel = match ($role) {
+        'hiperadmin' => 'Hiperadministrador',
+        'director' => 'Dirección',
+        'profesor' => 'Profesor / Docente',
+        default => 'Asistente',
+    };
     $userName = $_SESSION['nombres'] ?? ($role === 'director' ? 'Director Prueba' : 'Usuario');
 
     // Determinar la ubicación de la vista actual
@@ -38,6 +43,8 @@ function render_app_header(string $homePath, string $logoutPath, string $activeM
             $activeModule = 'familias';
         } elseif (strpos($script, 'curso') !== false) {
             $activeModule = 'cursos';
+        } elseif (strpos($script, 'asistencia') !== false) {
+            $activeModule = 'asistencia';
         } elseif (strpos($script, 'reporte_calificacion') !== false) {
             $activeModule = 'reporte_calificaciones';
         } elseif (strpos($script, 'calificacion') !== false) {
@@ -69,6 +76,7 @@ function render_app_header(string $homePath, string $logoutPath, string $activeM
     $urlNomina         = $prefix . 'nomina_matriculas.php';
     $urlFamilias       = $prefix . 'padres.php';
     $urlCursos         = $prefix . 'cursos_periodos.php';
+    $urlAsistencia     = $prefix . 'asistencia.php';
     $urlCalificaciones = $prefix . 'calificaciones.php';
     $urlReporteCalificaciones = $prefix . 'reporte_calificaciones.php';
     $urlCierreAcademico = $prefix . 'cierre_academico.php';
@@ -89,13 +97,12 @@ function render_app_header(string $homePath, string $logoutPath, string $activeM
         $uidHeader = (int) $_SESSION['user_id'];
         if (!isset($verifCache[$uidHeader])) {
             try {
-                $vStmt = $pdo->prepare('SELECT COALESCE(correo_verificado, FALSE) AS cv, COALESCE(telefono_verificado, FALSE) AS tv, telefono FROM usuario WHERE id = :id LIMIT 1');
+                $vStmt = $pdo->prepare('SELECT COALESCE(telefono_verificado, FALSE) AS tv, telefono FROM usuario WHERE id = :id LIMIT 1');
                 $vStmt->execute(['id' => $uidHeader]);
                 $vRow = $vStmt->fetch();
                 if ($vRow) {
-                    $cv = ($vRow['cv'] === true || $vRow['cv'] === 't' || $vRow['cv'] === 1 || $vRow['cv'] === '1');
                     $tv = ($vRow['tv'] === true || $vRow['tv'] === 't' || $vRow['tv'] === 1 || $vRow['tv'] === '1');
-                    $verifCache[$uidHeader] = (!$cv || !$tv || empty($vRow['telefono']));
+                    $verifCache[$uidHeader] = (!$tv || empty($vRow['telefono']));
                 } else {
                     $verifCache[$uidHeader] = false;
                 }
@@ -134,15 +141,19 @@ function render_app_header(string $homePath, string $logoutPath, string $activeM
         <div class="sidebar-nav-group">
             <div class="sidebar-nav-title">GESTIÓN ESCOLAR</div>
 
+            <?php if (has_any_permission(['p_estudiantes', 'p_editar'])): ?>
             <a href="<?= htmlspecialchars($urlEstudiantes) ?>" class="sidebar-nav-item <?= $activeModule === 'estudiantes' ? 'active' : '' ?>">
                 <i class="bi bi-mortarboard<?= $activeModule === 'estudiantes' ? '-fill' : '' ?>"></i>
                 <span>Estudiantes</span>
             </a>
+            <?php endif; ?>
 
+            <?php if (has_permission('p_matricular')): ?>
             <a href="<?= htmlspecialchars($urlMatriculas) ?>" class="sidebar-nav-item <?= $activeModule === 'matriculas' ? 'active' : '' ?>">
                 <i class="bi bi-journal-bookmark<?= $activeModule === 'matriculas' ? '-fill' : '' ?>"></i>
                 <span>Matrículas</span>
             </a>
+            <?php endif; ?>
 
             <?php if (has_any_permission(['p_matricular', 'p_estudiantes', 'p_padres', 'p_calificar', 'p_cobrar'])): ?>
             <a href="<?= htmlspecialchars($urlExcelOffline) ?>" class="sidebar-nav-item <?= $activeModule === 'excel_offline' ? 'active' : '' ?>">
@@ -151,21 +162,35 @@ function render_app_header(string $homePath, string $logoutPath, string $activeM
             </a>
             <?php endif; ?>
 
+            <?php if (has_any_permission(['p_estudiantes', 'p_matricular'])): ?>
             <a href="<?= htmlspecialchars($urlNomina) ?>" class="sidebar-nav-item <?= $activeModule === 'nomina' ? 'active' : '' ?>">
                 <i class="bi bi-file-earmark-ruled<?= $activeModule === 'nomina' ? '-fill' : '' ?>"></i>
                 <span>Nómina y Reportes</span>
             </a>
+            <?php endif; ?>
 
+            <?php if (has_permission('p_padres')): ?>
             <a href="<?= htmlspecialchars($urlFamilias) ?>" class="sidebar-nav-item <?= $activeModule === 'familias' ? 'active' : '' ?>">
                 <i class="bi bi-people<?= $activeModule === 'familias' ? '-fill' : '' ?>"></i>
                 <span>Padres y Familias</span>
             </a>
+            <?php endif; ?>
 
+            <?php if (has_permission('p_cursos_periodos')): ?>
             <a href="<?= htmlspecialchars($urlCursos) ?>" class="sidebar-nav-item <?= $activeModule === 'cursos' ? 'active' : '' ?>">
                 <i class="bi bi-book<?= $activeModule === 'cursos' ? '-half' : '' ?>"></i>
                 <span>Cursos y Periodos</span>
             </a>
+            <?php endif; ?>
 
+            <?php if (has_permission('p_asistencias')): ?>
+            <a href="<?= htmlspecialchars($urlAsistencia) ?>" class="sidebar-nav-item <?= $activeModule === 'asistencia' ? 'active' : '' ?>">
+                <i class="bi bi-calendar2-check<?= $activeModule === 'asistencia' ? '-fill' : '' ?>"></i>
+                <span>Asistencias</span>
+            </a>
+            <?php endif; ?>
+
+            <?php if (has_permission('p_calificar')): ?>
             <a href="<?= htmlspecialchars($urlCalificaciones) ?>" class="sidebar-nav-item <?= $activeModule === 'calificaciones' ? 'active' : '' ?>">
                 <i class="bi bi-pencil-square"></i>
                 <span>Calificaciones y Notas</span>
@@ -175,27 +200,36 @@ function render_app_header(string $homePath, string $logoutPath, string $activeM
                 <i class="bi bi-graph-up-arrow"></i>
                 <span>Gráficas de Calificaciones</span>
             </a>
+            <?php endif; ?>
 
+            <?php if (has_permission('p_cierre_academico')): ?>
             <a href="<?= htmlspecialchars($urlCierreAcademico) ?>" class="sidebar-nav-item <?= $activeModule === 'cierre_academico' ? 'active' : '' ?>">
                 <i class="bi bi-award<?= $activeModule === 'cierre_academico' ? '-fill' : '' ?>"></i>
                 <span>Cierre y Vacacional</span>
             </a>
+            <?php endif; ?>
         </div>
 
         <!-- Sección FINANZAS Y CAJA -->
+        <?php if (has_any_permission(['p_cobrar', 'p_reportes_caja'])): ?>
         <div class="sidebar-nav-group">
             <div class="sidebar-nav-title">FINANZAS Y CAJA</div>
 
+            <?php if (has_permission('p_cobrar')): ?>
             <a href="<?= htmlspecialchars($urlPagos) ?>" class="sidebar-nav-item <?= $activeModule === 'pagos' ? 'active' : '' ?>">
                 <i class="bi bi-credit-card-2-back<?= $activeModule === 'pagos' ? '-fill' : '' ?>"></i>
                 <span>Control de Pagos</span>
             </a>
+            <?php endif; ?>
 
+            <?php if (has_permission('p_reportes_caja')): ?>
             <a href="<?= htmlspecialchars($urlReportePagos) ?>" class="sidebar-nav-item <?= $activeModule === 'reporte_pagos' ? 'active' : '' ?>">
                 <i class="bi bi-cash-stack<?= $activeModule === 'reporte_pagos' ? '-fill' : '' ?>"></i>
                 <span>Reporte de Caja</span>
             </a>
+            <?php endif; ?>
         </div>
+        <?php endif; ?>
 
         <!-- Sección DIRECCIÓN (Solo Director / Hiperadmin) -->
         <?php if (in_array($role, ['director', 'hiperadmin'], true)): ?>

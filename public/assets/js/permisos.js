@@ -2,15 +2,17 @@
  * Sistema Escolar - Script de Gestión de Permisos y Usuarios
  */
 
-function abrirModalContacto(id, nombre, correo, telefono) {
+function abrirModalContacto(id, nombre, correo, telefono, sexo = '') {
     const idInput = document.getElementById('modalContactUsuarioId');
     const nomEl = document.getElementById('modalContactNombre');
+    const sexoSelect = document.getElementById('modalContactSexo');
     const corInput = document.getElementById('modalContactCorreo');
     const telInput = document.getElementById('modalContactTelefono');
     const modalEl = document.getElementById('editContactModal');
 
     if (idInput) idInput.value = id;
     if (nomEl) nomEl.textContent = nombre;
+    if (sexoSelect) sexoSelect.value = sexo || '';
     if (corInput) corInput.value = correo || '';
     if (telInput) telInput.value = telefono || '';
 
@@ -71,11 +73,11 @@ window.copiarCodigo = copiarCodigo;
  * Plantillas predefinidas de permisos por rol institucional
  */
 const PLANTILLAS_PERMISOS = {
-    docente: ['p_calificar'],
+    docente: ['p_calificar', 'p_asistencias'],
     caja: ['p_cobrar', 'p_reportes_caja', 'p_padres', 'p_editar'],
     secretaria: ['p_estudiantes', 'p_padres', 'p_editar', 'p_matricular', 'p_cobrar'],
-    coordinacion: ['p_estudiantes', 'p_matricular', 'p_cursos_periodos', 'p_calificar', 'p_cierre_academico'],
-    todos: ['p_estudiantes', 'p_padres', 'p_editar', 'p_matricular', 'p_cursos_periodos', 'p_calificar', 'p_cierre_academico', 'p_cobrar', 'p_reportes_caja', 'p_auditoria'],
+    coordinacion: ['p_estudiantes', 'p_matricular', 'p_cursos_periodos', 'p_calificar', 'p_asistencias', 'p_cierre_academico'],
+    todos: ['p_estudiantes', 'p_padres', 'p_editar', 'p_matricular', 'p_cursos_periodos', 'p_calificar', 'p_asistencias', 'p_cierre_academico', 'p_cobrar', 'p_reportes_caja', 'p_auditoria'],
     ninguno: []
 };
 
@@ -104,17 +106,28 @@ document.addEventListener('DOMContentLoaded', () => {
     const rolSelect = document.getElementById('rol_nuevo');
     const bloquePermisos = document.getElementById('bloque-permisos-creacion');
     const avisoSuper = document.getElementById('aviso-superusuario');
+    const avisoProfesor = document.getElementById('aviso-profesor');
     const btnCrear = document.getElementById('btn-crear-usuario');
 
     if (rolSelect && bloquePermisos) {
         const syncRolUi = () => {
-            const esSuper = rolSelect.value === 'director' || rolSelect.value === 'hiperadmin';
-            bloquePermisos.classList.toggle('d-none', esSuper);
+            const rol = rolSelect.value;
+            const esSuper = rol === 'director' || rol === 'hiperadmin';
+            const esProf = rol === 'profesor';
+            bloquePermisos.classList.toggle('d-none', esSuper || esProf);
             if (avisoSuper) avisoSuper.classList.toggle('d-none', !esSuper);
+            if (avisoProfesor) avisoProfesor.classList.toggle('d-none', !esProf);
+            if (esProf) {
+                aplicarPlantilla('docente', rolSelect.closest('form'));
+            }
             if (btnCrear) {
-                btnCrear.innerHTML = esSuper
-                    ? '<i class="bi bi-shield-fill-check"></i> Crear Superusuario'
-                    : '<i class="bi bi-save"></i> Crear Asistente';
+                if (esSuper) {
+                    btnCrear.innerHTML = '<i class="bi bi-shield-fill-check"></i> Crear Superusuario';
+                } else if (esProf) {
+                    btnCrear.innerHTML = '<i class="bi bi-mortarboard-fill"></i> Crear Profesor';
+                } else {
+                    btnCrear.innerHTML = '<i class="bi bi-save"></i> Crear Asistente';
+                }
             }
         };
         rolSelect.addEventListener('change', syncRolUi);

@@ -169,9 +169,19 @@ $fechaEmision = date('d/m/Y H:i');
                     <td class="val-highlight font-monospace" style="font-size: 12px;">
                         <?= htmlspecialchars($responsable['dni'] ?? '-') ?>
                     </td>
+                    <th>Sexo</th>
+                    <td>
+                        <?= htmlspecialchars(!empty($responsable['sexo']) ? $responsable['sexo'] : 'No registrado') ?>
+                    </td>
+                </tr>
+                <tr>
                     <th>Celular / Contacto</th>
                     <td class="val-highlight font-monospace">
                         <?= htmlspecialchars($celular) ?>
+                    </td>
+                    <th>Tarjeta APAFA</th>
+                    <td class="font-monospace">
+                        <?= htmlspecialchars($responsable['nro_tarjeta_apafa'] ?? 'Sin asignar') ?>
                     </td>
                 </tr>
                 <tr>
@@ -182,12 +192,8 @@ $fechaEmision = date('d/m/Y H:i');
                 </tr>
                 <tr>
                     <th>Correo Electrónico</th>
-                    <td>
+                    <td colspan="3">
                         <?= htmlspecialchars($responsable['correo'] ?? '-') ?>
-                    </td>
-                    <th>Tarjeta APAFA</th>
-                    <td class="font-monospace">
-                        <?= htmlspecialchars($responsable['nro_tarjeta_apafa'] ?? 'Sin asignar') ?>
                     </td>
                 </tr>
             </table>

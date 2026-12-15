@@ -2,10 +2,15 @@
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
+require_once __DIR__ . '/../../app/services/persona_service.php';
 require_once __DIR__ . '/../../app/services/calificaciones_service.php';
 
-require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
+asegurar_esquema_personas_y_docentes($pdo);
+require_auth(['asistente', 'profesor', 'director', 'hiperadmin', 'administrador']);
 require_permission('p_calificar');
+
+$esProfesor = strtolower((string) ($_SESSION['rol'] ?? '')) === 'profesor';
+$uidActual = (int) ($_SESSION['user_id'] ?? 0);
 
 // Migración y AJAX
 asegurar_esquema_calificaciones($pdo);
@@ -13,8 +18,14 @@ manejar_ajax_calificaciones($pdo);
 
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 
-// Catálogos principales
-$cursos = $pdo->query('SELECT id, nombre, grado FROM curso WHERE activo = TRUE ORDER BY grado, nombre')->fetchAll();
+// Catálogos principales (filtrados por docente asignado si corresponde)
+if ($esProfesor) {
+    $cAllStmt = $pdo->prepare('SELECT id, nombre, grado, profesor_id FROM curso WHERE activo = TRUE AND profesor_id = :prof_id ORDER BY grado, nombre');
+    $cAllStmt->execute(['prof_id' => $uidActual]);
+    $cursos = $cAllStmt->fetchAll();
+} else {
+    $cursos = $pdo->query('SELECT id, nombre, grado, profesor_id FROM curso WHERE activo = TRUE ORDER BY grado, nombre')->fetchAll();
+}
 $periodos = $pdo->query('SELECT id, nombre FROM periodo_academico WHERE activo = TRUE ORDER BY fecha_inicio DESC, nombre')->fetchAll();
 $niveles = $pdo->query('SELECT id, nombre FROM nivel ORDER BY id')->fetchAll();
 $gradosDb = $pdo->query("
@@ -50,16 +61,23 @@ $periodoId = $periodoId !== false && in_array($periodoId, $periodoIds, true) ? $
 
 // Cargar por defecto el aula inicial en primera visita limpia
 if ($nivelId === null && !isset($_GET['nivel_id']) && !isset($_POST['nivel_id']) && empty($_GET['limpiar'])) {
-    foreach ($gradosDb as $g) {
-        if (mb_stripos($g['nivel_nombre'], 'primaria') !== false) {
-            $nivelId = (int) $g['nivel_id'];
-            $gradoId = (int) $g['grado_id'];
-            break;
+    if ($esProfesor && !empty($cursosMapeados)) {
+        $primero = reset($cursosMapeados);
+        $nivelId = $primero['nivel_id'];
+        $gradoId = $primero['grado_id'];
+        $cursoId = $primero['id'];
+    } else {
+        foreach ($gradosDb as $g) {
+            if (mb_stripos($g['nivel_nombre'], 'primaria') !== false) {
+                $nivelId = (int) $g['nivel_id'];
+                $gradoId = (int) $g['grado_id'];
+                break;
+            }
         }
-    }
-    if (!$gradoId && !empty($gradosDb)) {
-        $nivelId = (int) $gradosDb[0]['nivel_id'];
-        $gradoId = (int) $gradosDb[0]['grado_id'];
+        if (!$gradoId && !empty($gradosDb)) {
+            $nivelId = (int) $gradosDb[0]['nivel_id'];
+            $gradoId = (int) $gradosDb[0]['grado_id'];
+        }
     }
 } elseif ($gradoId !== null && $nivelId === null) {
     foreach ($gradosDb as $g) {
@@ -81,13 +99,13 @@ if ($nivelId !== null) {
         $gradoId = null;
     }
 } else {
-    $gradosDisponibles = $pdo->query('
-        SELECT g.id, (n.nombre || \' - \' || g.nombre) AS nombre, g.numero 
+    $gradosDisponibles = $pdo->query("
+        SELECT g.id, CONCAT(n.nombre, ' - ', g.nombre) AS nombre, g.numero 
         FROM grado g 
         JOIN nivel n ON n.id = g.nivel_id 
         WHERE g.activo = TRUE 
         ORDER BY n.id, g.numero
-    ')->fetchAll();
+    ")->fetchAll();
     if ($gradoId !== null) {
         $gradoIdsDisponibles = array_map('intval', array_column($gradosDisponibles, 'id'));
         if (!in_array($gradoId, $gradoIdsDisponibles, true)) {
@@ -146,32 +164,42 @@ if ($gradoId !== null) {
     if ($gradoActualInfo) {
         $searchStr1 = $gradoActualInfo['nivel_nombre'] . ' - ' . $gradoActualInfo['grado_nombre'];
         $searchStr2 = '%' . $gradoActualInfo['nivel_nombre'] . '%' . $gradoActualInfo['grado_nombre'] . '%';
-        $cStmt = $pdo->prepare('
-            SELECT id, nombre, grado 
-            FROM curso 
-            WHERE activo = TRUE AND (grado LIKE :s1 OR grado LIKE :s2) 
-            ORDER BY nombre
-        ');
-        $cStmt->execute(['s1' => $searchStr1, 's2' => $searchStr2]);
+        $sqlCur = 'SELECT id, nombre, grado FROM curso WHERE activo = TRUE AND (grado LIKE :s1 OR grado LIKE :s2)';
+        $pCur = ['s1' => $searchStr1, 's2' => $searchStr2];
+        if ($esProfesor) {
+            $sqlCur .= ' AND profesor_id = :prof_id';
+            $pCur['prof_id'] = $uidActual;
+        }
+        $sqlCur .= ' ORDER BY nombre';
+        $cStmt = $pdo->prepare($sqlCur);
+        $cStmt->execute($pCur);
         $cursosDisponibles = $cStmt->fetchAll();
     }
 } else {
     if ($nivelActualNombre) {
-        $cStmt = $pdo->prepare('
-            SELECT DISTINCT TRIM(nombre) AS nombre 
-            FROM curso 
-            WHERE activo = TRUE AND grado LIKE :pat 
-            ORDER BY TRIM(nombre)
-        ');
-        $cStmt->execute(['pat' => '%' . $nivelActualNombre . '%']);
+        $sqlCur = 'SELECT DISTINCT TRIM(nombre) AS nombre FROM curso WHERE activo = TRUE AND grado LIKE :pat';
+        $pCur = ['pat' => '%' . $nivelActualNombre . '%'];
+        if ($esProfesor) {
+            $sqlCur .= ' AND profesor_id = :prof_id';
+            $pCur['prof_id'] = $uidActual;
+        }
+        $sqlCur .= ' ORDER BY TRIM(nombre)';
+        $cStmt = $pdo->prepare($sqlCur);
+        $cStmt->execute($pCur);
         $cursosDisponibles = $cStmt->fetchAll();
     } else {
-        $cursosDisponibles = $pdo->query('
-            SELECT DISTINCT TRIM(nombre) AS nombre 
-            FROM curso 
-            WHERE activo = TRUE 
-            ORDER BY TRIM(nombre)
-        ')->fetchAll();
+        if ($esProfesor) {
+            $cStmt = $pdo->prepare('SELECT DISTINCT TRIM(nombre) AS nombre FROM curso WHERE activo = TRUE AND profesor_id = :prof_id ORDER BY TRIM(nombre)');
+            $cStmt->execute(['prof_id' => $uidActual]);
+            $cursosDisponibles = $cStmt->fetchAll();
+        } else {
+            $cursosDisponibles = $pdo->query('
+                SELECT DISTINCT TRIM(nombre) AS nombre 
+                FROM curso 
+                WHERE activo = TRUE 
+                ORDER BY TRIM(nombre)
+            ')->fetchAll();
+        }
     }
 }
 

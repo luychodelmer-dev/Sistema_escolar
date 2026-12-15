@@ -120,6 +120,7 @@ function excel_normalizar_fecha(string $raw): ?string
  * - text_columns: int[] (opcional, índices base 0 para formato texto @)
  * - freeze_header: bool (opcional, default true)
  * - auto_filter: bool (opcional, default true)
+ * - validations: array<int, array{sqref: string, formula1: string, prompt_title?: string, prompt?: string}> (opcional)
  */
 function excel_construir_xlsx(array $sheets): string
 {
@@ -167,6 +168,7 @@ function excel_construir_xlsx(array $sheets): string
             'text_columns' => array_flip(array_map('intval', $sheet['text_columns'] ?? [])),
             'freeze_header' => $sheet['freeze_header'] ?? true,
             'auto_filter' => $sheet['auto_filter'] ?? true,
+            'validations' => array_values($sheet['validations'] ?? []),
         ];
     }
 
@@ -267,6 +269,27 @@ function excel_construir_xlsx(array $sheets): string
             $lastCol = excel_col_letter(count($headers) - 1);
             $lastRow = max(1, count($rows) + 1);
             $xml .= '<autoFilter ref="A1:' . $lastCol . $lastRow . '"/>';
+        }
+
+        if (!empty($sheet['validations'])) {
+            $xml .= '<dataValidations count="' . count($sheet['validations']) . '">';
+            foreach ($sheet['validations'] as $dv) {
+                $sqref = (string) ($dv['sqref'] ?? '');
+                $formula1 = (string) ($dv['formula1'] ?? '');
+                if ($sqref === '' || $formula1 === '') {
+                    continue;
+                }
+                $attrs = 'type="list" allowBlank="1" showInputMessage="1" showErrorMessage="0" sqref="' . excel_xml_escape($sqref) . '"';
+                if (!empty($dv['prompt_title'])) {
+                    $attrs .= ' promptTitle="' . excel_xml_escape((string) $dv['prompt_title']) . '"';
+                }
+                if (!empty($dv['prompt'])) {
+                    $attrs .= ' prompt="' . excel_xml_escape((string) $dv['prompt']) . '"';
+                }
+                $cleanFormula = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $formula1) ?? '';
+                $xml .= '<dataValidation ' . $attrs . '><formula1>' . htmlspecialchars($cleanFormula, ENT_XML1 | ENT_NOQUOTES, 'UTF-8') . '</formula1></dataValidation>';
+            }
+            $xml .= '</dataValidations>';
         }
 
         $xml .= '</worksheet>';

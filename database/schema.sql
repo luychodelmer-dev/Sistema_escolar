@@ -3,6 +3,7 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS usuario (
     id BIGSERIAL PRIMARY KEY,
     nombres VARCHAR(150) NOT NULL,
+    sexo VARCHAR(20),
     correo VARCHAR(150) NOT NULL UNIQUE,
     telefono VARCHAR(20),
     correo_verificado BOOLEAN NOT NULL DEFAULT FALSE,
@@ -13,7 +14,7 @@ CREATE TABLE IF NOT EXISTS usuario (
     google_email VARCHAR(150),
     google_vinculado_en TIMESTAMP,
     password_hash VARCHAR(255) NOT NULL,
-    rol VARCHAR(20) NOT NULL CHECK (rol IN ('director', 'asistente', 'hiperadmin')),
+    rol VARCHAR(20) NOT NULL CHECK (rol IN ('director', 'asistente', 'profesor', 'hiperadmin')),
     estado BOOLEAN NOT NULL DEFAULT TRUE,
     permiso_matricular BOOLEAN NOT NULL DEFAULT FALSE,
     permiso_cobrar BOOLEAN NOT NULL DEFAULT FALSE,
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS usuario (
     creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     actualizado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS sexo VARCHAR(20);
 ALTER TABLE usuario ADD COLUMN IF NOT EXISTS telefono VARCHAR(20);
 ALTER TABLE usuario ADD COLUMN IF NOT EXISTS correo_verificado BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE usuario ADD COLUMN IF NOT EXISTS correo_verificado_en TIMESTAMP;
@@ -54,7 +56,9 @@ CREATE TABLE IF NOT EXISTS solicitud_reseteo_password (
     usuario_id BIGINT NOT NULL REFERENCES usuario(id) ON DELETE CASCADE,
     codigo VARCHAR(10) NOT NULL,
     token VARCHAR(64) NOT NULL UNIQUE,
+    canal VARCHAR(30) DEFAULT 'direccion',
     estado VARCHAR(20) NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'aprobada', 'completada', 'rechazada')),
+    intentos_fallidos INT NOT NULL DEFAULT 0,
     ip_solicitud VARCHAR(45),
     creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     expira_en TIMESTAMP NOT NULL,
@@ -69,6 +73,8 @@ CREATE TABLE IF NOT EXISTS estudiante (
     nombres VARCHAR(100) NOT NULL,
     apellido_paterno VARCHAR(100) NOT NULL,
     apellido_materno VARCHAR(100) NOT NULL,
+    sexo VARCHAR(20),
+    correo VARCHAR(150),
     fecha_nacimiento DATE,
     creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     actualizado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -81,7 +87,9 @@ ALTER TABLE estudiante
 ALTER TABLE usuario DROP CONSTRAINT IF EXISTS usuario_rol_check;
 ALTER TABLE usuario
     ADD CONSTRAINT usuario_rol_check
-    CHECK (rol IN ('director', 'asistente', 'hiperadmin'));
+    CHECK (rol IN ('director', 'asistente', 'profesor', 'hiperadmin'));
+ALTER TABLE estudiante ADD COLUMN IF NOT EXISTS sexo VARCHAR(20);
+ALTER TABLE estudiante ADD COLUMN IF NOT EXISTS correo VARCHAR(150);
 
 CREATE TABLE IF NOT EXISTS nivel (
     id BIGSERIAL PRIMARY KEY,
@@ -265,7 +273,8 @@ INSERT INTO permisos (codigo, nombre, descripcion, modulo, icono, orden, activo)
     ('p_matricular', 'Gestionar matrículas', 'Formalizar matrícula escolar por año lectivo, asignar aula y emitir FUM/Nóminas.', 'matriculas', 'bi-journal-check', 4, TRUE),
     ('p_cursos_periodos', 'Cursos, periodos y aulas', 'Configurar asignaturas escolares, periodos académicos y secciones.', 'matriculas', 'bi-calendar3-range', 5, TRUE),
     ('p_calificar', 'Registrar calificaciones', 'Ingresar y actualizar notas literales oficiales (AD, A, B, C) por periodo lectivo.', 'calificaciones', 'bi-card-checklist', 6, TRUE),
-    ('p_cierre_academico', 'Cierre académico anual', 'Gestionar promociones de grado, repitencias y clausura del año escolar.', 'calificaciones', 'bi-award', 7, TRUE),
+    ('p_asistencias', 'Registrar asistencias', 'Registrar y consultar la asistencia diaria de los estudiantes por curso.', 'calificaciones', 'bi-calendar2-check', 7, TRUE),
+    ('p_cierre_academico', 'Cierre académico anual', 'Gestionar promociones de grado, repitencias y clausura del año escolar.', 'calificaciones', 'bi-award', 8, TRUE),
     ('p_cobrar', 'Caja y cobranzas', 'Registrar pagos, cuotas de APAFA, calcular saldos y emitir recibos oficiales.', 'pagos', 'bi-cash-coin', 8, TRUE),
     ('p_reportes_caja', 'Reportes y arqueo de caja', 'Consultar balance consolidado de caja, liquidación diaria y reporte de deudas.', 'pagos', 'bi-file-earmark-spreadsheet', 9, TRUE),
     ('p_auditoria', 'Consultar auditoría', 'Monitorear la bitácora de movimientos históricos y trazabilidad de seguridad.', 'auditoria', 'bi-shield-shaded', 10, TRUE)
@@ -290,6 +299,7 @@ CREATE TABLE IF NOT EXISTS responsable (
     nombres VARCHAR(100) NOT NULL,
     apellido_paterno VARCHAR(100) NOT NULL,
     apellido_materno VARCHAR(100),
+    sexo VARCHAR(20),
     direccion TEXT,
     celular VARCHAR(20),
     correo VARCHAR(150),
@@ -328,6 +338,7 @@ END $$;
 UPDATE pago SET monto_total = monto, monto_pagado = monto, saldo_restante = 0 WHERE monto_total IS NULL AND monto_pagado = 0;
 UPDATE pago SET abono_hoy = monto WHERE abono_hoy = 0 AND monto > 0;
 
+ALTER TABLE responsable ADD COLUMN IF NOT EXISTS sexo VARCHAR(20);
 ALTER TABLE responsable ADD COLUMN IF NOT EXISTS vinculo VARCHAR(60);
 ALTER TABLE responsable ADD COLUMN IF NOT EXISTS celular_actual VARCHAR(20);
 ALTER TABLE responsable ADD COLUMN IF NOT EXISTS celular_padre VARCHAR(20);
@@ -458,9 +469,27 @@ CREATE TABLE IF NOT EXISTS curso (
     id BIGSERIAL PRIMARY KEY,
     nombre VARCHAR(100) NOT NULL,
     grado VARCHAR(50) NOT NULL,
+    profesor_id BIGINT REFERENCES usuario(id) ON DELETE SET NULL,
     activo BOOLEAN NOT NULL DEFAULT TRUE,
     creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE curso ADD COLUMN IF NOT EXISTS profesor_id BIGINT REFERENCES usuario(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_curso_profesor ON curso (profesor_id);
+
+CREATE TABLE IF NOT EXISTS asistencia (
+    id BIGSERIAL PRIMARY KEY,
+    matricula_id BIGINT NOT NULL REFERENCES matricula(id) ON DELETE CASCADE,
+    curso_id BIGINT NOT NULL REFERENCES curso(id) ON DELETE CASCADE,
+    fecha DATE NOT NULL,
+    estado VARCHAR(20) NOT NULL DEFAULT 'Presente',
+    observacion VARCHAR(250),
+    registrado_por BIGINT REFERENCES usuario(id) ON DELETE SET NULL,
+    creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actualizado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (matricula_id, curso_id, fecha)
+);
+CREATE INDEX IF NOT EXISTS idx_asistencia_fecha ON asistencia (fecha);
+CREATE INDEX IF NOT EXISTS idx_asistencia_curso_fecha ON asistencia (curso_id, fecha);
 
 CREATE TABLE IF NOT EXISTS periodo_academico (
     id BIGSERIAL PRIMARY KEY,

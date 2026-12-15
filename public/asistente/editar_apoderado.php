@@ -1,12 +1,11 @@
 <?php
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
+require_once __DIR__ . '/../../app/services/persona_service.php';
 
-if (!isset($_SESSION['user_id'])) {
-    header('Location: ../login.php');
-    exit;
-}
+require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
 require_permission('p_padres');
+asegurar_esquema_personas_y_docentes($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: padres.php');
@@ -50,6 +49,9 @@ $dni = $readText('dni');
 $nombres = $readText('nombres');
 $apellidoPaterno = $readText('apellido_paterno');
 $apellidoMaterno = $readText('apellido_materno');
+$sexoRaw = is_string($_POST['sexo'] ?? null) ? trim($_POST['sexo']) : '';
+$sexo = normalizar_sexo($sexoRaw);
+$correo = is_string($_POST['correo'] ?? null) ? trim($_POST['correo']) : '';
 $parentesco = $readText('parentesco');
 $direccion = $readText('direccion');
 $celular = $readText('celular');
@@ -58,6 +60,8 @@ $emergencyNombres = $readText('emergency_nombres');
 $emergencyApellidoPaterno = $readText('emergency_apellido_paterno');
 $emergencyApellidoMaterno = $readText('emergency_apellido_materno');
 $emergencyParentesco = $readText('emergency_parentesco');
+$emergencySexoRaw = is_string($_POST['emergency_sexo'] ?? null) ? trim($_POST['emergency_sexo']) : '';
+$emergencySexo = normalizar_sexo($emergencySexoRaw);
 $emergencyCelular = $readText('emergency_celular');
 $familyContacts = [
     'padre' => [
@@ -90,9 +94,10 @@ if ($id === null || $id === false || $relacionId === false || $studentId === fal
     $fatherId === false || $fatherRelacionId === false || $motherId === false || $motherRelacionId === false ||
     !preg_match('/^\d{8}$/', $dni) || $nombres === '' || strlen($nombres) > 100 ||
     $apellidoPaterno === '' || strlen($apellidoPaterno) > 100 || strlen($apellidoMaterno) > 100 ||
-    strlen($parentesco) > 60 || strlen($direccion) > 500 || !$isValidCellular($celular)) {
+    strlen($parentesco) > 60 || strlen($direccion) > 500 || !$isValidCellular($celular) ||
+    !es_sexo_valido_o_vacio($sexoRaw) || ($correo !== '' && !filter_var($correo, FILTER_VALIDATE_EMAIL))) {
     http_response_code(400);
-    exit('Verifica DNI, nombres, apellidos y datos de contacto del apoderado.');
+    exit('Verifica DNI, nombres, apellidos, sexo, correo y datos de contacto del apoderado.');
 }
 
 if (($emergencyHasData || $emergencyId !== null) && (
@@ -125,7 +130,7 @@ try {
     $stmt = $pdo->prepare(
         'UPDATE responsable
          SET dni = :dni, nombres = :nombres, apellido_paterno = :apellido_paterno,
-             apellido_materno = :apellido_materno, direccion = :direccion,
+             apellido_materno = :apellido_materno, sexo = :sexo, correo = :correo, direccion = :direccion,
              celular = :celular, celular_actual = :celular_actual, actualizado_en = CURRENT_TIMESTAMP,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = :id'
@@ -135,6 +140,8 @@ try {
         'nombres' => $nombres,
         'apellido_paterno' => $apellidoPaterno,
         'apellido_materno' => $apellidoMaterno !== '' ? $apellidoMaterno : null,
+        'sexo' => $sexo,
+        'correo' => $correo !== '' ? $correo : null,
         'direccion' => $direccion !== '' ? $direccion : null,
         'celular' => $celular !== '' ? $celular : null,
         'celular_actual' => $celular !== '' ? $celular : null,
@@ -184,7 +191,7 @@ try {
             $stmt = $pdo->prepare(
                 'UPDATE responsable
                  SET dni = :dni, nombres = :nombres, apellido_paterno = :apellido_paterno,
-                     apellido_materno = :apellido_materno, celular = :celular, celular_actual = :celular_actual,
+                     apellido_materno = :apellido_materno, sexo = :sexo, celular = :celular, celular_actual = :celular_actual,
                      actualizado_en = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
                  WHERE id = :id'
             );
@@ -192,6 +199,7 @@ try {
                 'dni' => $contact['dni'], 'nombres' => $contact['nombres'],
                 'apellido_paterno' => $contact['apellido_paterno'],
                 'apellido_materno' => $contact['apellido_materno'] !== '' ? $contact['apellido_materno'] : null,
+                'sexo' => $type === 'padre' ? 'Masculino' : 'Femenino',
                 'celular' => $contact['celular'] !== '' ? $contact['celular'] : null,
                 'celular_actual' => $contact['celular'] !== '' ? $contact['celular'] : null,
                 'id' => $contact['id'],
@@ -212,24 +220,38 @@ try {
             return;
         }
 
-        $stmt = $pdo->prepare(
-            'INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, celular, celular_actual)
-             VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :celular, :celular_actual)
-             ON DUPLICATE KEY UPDATE
-                 id = LAST_INSERT_ID(id),
-                 nombres = VALUES(nombres), apellido_paterno = VALUES(apellido_paterno),
-                 apellido_materno = VALUES(apellido_materno), celular = VALUES(celular),
-                 celular_actual = VALUES(celular_actual), actualizado_en = CURRENT_TIMESTAMP,
-                 updated_at = CURRENT_TIMESTAMP'
-        );
+        $esPg = db_is_pgsql($pdo);
+        $sqlRespUpsert = $esPg
+            ? 'INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, sexo, celular, celular_actual)
+               VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :sexo, :celular, :celular_actual)
+               ON CONFLICT (dni) DO UPDATE SET
+                   nombres = EXCLUDED.nombres,
+                   apellido_paterno = EXCLUDED.apellido_paterno,
+                   apellido_materno = EXCLUDED.apellido_materno,
+                   sexo = COALESCE(EXCLUDED.sexo, responsable.sexo),
+                   celular = EXCLUDED.celular,
+                   celular_actual = EXCLUDED.celular_actual,
+                   actualizado_en = CURRENT_TIMESTAMP,
+                   updated_at = CURRENT_TIMESTAMP
+               RETURNING id'
+            : 'INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, sexo, celular, celular_actual)
+               VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :sexo, :celular, :celular_actual)
+               ON DUPLICATE KEY UPDATE
+                   id = LAST_INSERT_ID(id),
+                   nombres = VALUES(nombres), apellido_paterno = VALUES(apellido_paterno),
+                   apellido_materno = VALUES(apellido_materno), sexo = VALUES(sexo), celular = VALUES(celular),
+                   celular_actual = VALUES(celular_actual), actualizado_en = CURRENT_TIMESTAMP,
+                   updated_at = CURRENT_TIMESTAMP';
+        $stmt = $pdo->prepare($sqlRespUpsert);
         $stmt->execute([
             'dni' => $contact['dni'], 'nombres' => $contact['nombres'],
             'apellido_paterno' => $contact['apellido_paterno'],
             'apellido_materno' => $contact['apellido_materno'] !== '' ? $contact['apellido_materno'] : null,
+            'sexo' => $type === 'padre' ? 'Masculino' : 'Femenino',
             'celular' => $contact['celular'] !== '' ? $contact['celular'] : null,
             'celular_actual' => $contact['celular'] !== '' ? $contact['celular'] : null,
         ]);
-        $responsableId = (int) $pdo->lastInsertId();
+        $responsableId = $esPg ? (int) $stmt->fetchColumn() : (int) $pdo->lastInsertId();
         $stmt = $pdo->prepare(
             'SELECT tipo FROM estudiante_responsable
              WHERE estudiante_id = :student_id AND responsable_id = :responsable_id'
@@ -239,12 +261,18 @@ try {
         if ($existingType !== false && $existingType !== $type) {
             throw new RuntimeException('Ese DNI ya está vinculado al estudiante con otro parentesco.');
         }
-        $stmt = $pdo->prepare(
-            'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo)
-             VALUES (:student_id, :responsable_id, :parentesco, :tipo)
-             ON DUPLICATE KEY UPDATE
-                 parentesco = VALUES(parentesco), actualizado_en = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP'
-        );
+        $sqlLinkUpsert = $esPg
+            ? 'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo)
+               VALUES (:student_id, :responsable_id, :parentesco, :tipo)
+               ON CONFLICT (estudiante_id, responsable_id) DO UPDATE SET
+                   parentesco = EXCLUDED.parentesco,
+                   actualizado_en = CURRENT_TIMESTAMP,
+                   updated_at = CURRENT_TIMESTAMP'
+            : 'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo)
+               VALUES (:student_id, :responsable_id, :parentesco, :tipo)
+               ON DUPLICATE KEY UPDATE
+                   parentesco = VALUES(parentesco), actualizado_en = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP';
+        $stmt = $pdo->prepare($sqlLinkUpsert);
         $stmt->execute([
             'student_id' => $studentId, 'responsable_id' => $responsableId,
             'parentesco' => $contact['parentesco'] !== '' ? $contact['parentesco'] : mb_strtoupper(ucfirst($type), 'UTF-8'),
@@ -262,7 +290,7 @@ try {
         $stmt = $pdo->prepare(
             'UPDATE responsable
              SET dni = :dni, nombres = :nombres, apellido_paterno = :apellido_paterno,
-                 apellido_materno = :apellido_materno, celular = :celular,
+                 apellido_materno = :apellido_materno, sexo = :sexo, celular = :celular,
                  celular_actual = :celular_actual, actualizado_en = CURRENT_TIMESTAMP,
                  updated_at = CURRENT_TIMESTAMP
              WHERE id = :id'
@@ -272,6 +300,7 @@ try {
             'nombres' => $emergencyNombres,
             'apellido_paterno' => $emergencyApellidoPaterno,
             'apellido_materno' => $emergencyApellidoMaterno !== '' ? $emergencyApellidoMaterno : null,
+            'sexo' => $emergencySexo,
             'celular' => $emergencyCelular !== '' ? $emergencyCelular : null,
             'celular_actual' => $emergencyCelular !== '' ? $emergencyCelular : null,
             'id' => $emergencyId,
@@ -305,25 +334,39 @@ try {
             throw new RuntimeException('La relación familiar ya no existe.');
         }
 
-        $stmt = $pdo->prepare(
-            'INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, celular, celular_actual)
-             VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :celular, :celular_actual)
-             ON DUPLICATE KEY UPDATE
-                 id = LAST_INSERT_ID(id),
-                 nombres = VALUES(nombres), apellido_paterno = VALUES(apellido_paterno),
-                 apellido_materno = VALUES(apellido_materno), celular = VALUES(celular),
-                 celular_actual = VALUES(celular_actual), actualizado_en = CURRENT_TIMESTAMP,
-                 updated_at = CURRENT_TIMESTAMP'
-        );
+        $esPg = db_is_pgsql($pdo);
+        $sqlEmResp = $esPg
+            ? 'INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, sexo, celular, celular_actual)
+               VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :sexo, :celular, :celular_actual)
+               ON CONFLICT (dni) DO UPDATE SET
+                   nombres = EXCLUDED.nombres,
+                   apellido_paterno = EXCLUDED.apellido_paterno,
+                   apellido_materno = EXCLUDED.apellido_materno,
+                   sexo = COALESCE(EXCLUDED.sexo, responsable.sexo),
+                   celular = EXCLUDED.celular,
+                   celular_actual = EXCLUDED.celular_actual,
+                   actualizado_en = CURRENT_TIMESTAMP,
+                   updated_at = CURRENT_TIMESTAMP
+               RETURNING id'
+            : 'INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, sexo, celular, celular_actual)
+               VALUES (:dni, :nombres, :apellido_paterno, :apellido_materno, :sexo, :celular, :celular_actual)
+               ON DUPLICATE KEY UPDATE
+                   id = LAST_INSERT_ID(id),
+                   nombres = VALUES(nombres), apellido_paterno = VALUES(apellido_paterno),
+                   apellido_materno = VALUES(apellido_materno), sexo = COALESCE(VALUES(sexo), sexo), celular = VALUES(celular),
+                   celular_actual = VALUES(celular_actual), actualizado_en = CURRENT_TIMESTAMP,
+                   updated_at = CURRENT_TIMESTAMP';
+        $stmt = $pdo->prepare($sqlEmResp);
         $stmt->execute([
             'dni' => $emergencyDni,
             'nombres' => $emergencyNombres,
             'apellido_paterno' => $emergencyApellidoPaterno,
             'apellido_materno' => $emergencyApellidoMaterno !== '' ? $emergencyApellidoMaterno : null,
+            'sexo' => $emergencySexo,
             'celular' => $emergencyCelular !== '' ? $emergencyCelular : null,
             'celular_actual' => $emergencyCelular !== '' ? $emergencyCelular : null,
         ]);
-        $newEmergencyId = (int) $pdo->lastInsertId();
+        $newEmergencyId = $esPg ? (int) $stmt->fetchColumn() : (int) $pdo->lastInsertId();
         $stmt = $pdo->prepare(
             'SELECT tipo FROM estudiante_responsable
              WHERE estudiante_id = :estudiante_id AND responsable_id = :responsable_id'
@@ -333,13 +376,20 @@ try {
         if (in_array($existingType, ['padre', 'madre'], true)) {
             throw new RuntimeException('Ese contacto ya está registrado como padre o madre del estudiante.');
         }
-        $stmt = $pdo->prepare(
-            "INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo)
-             VALUES (:estudiante_id, :responsable_id, :parentesco, 'emergencia')
-             ON DUPLICATE KEY UPDATE
-                 parentesco = VALUES(parentesco), tipo = 'emergencia', actualizado_en = CURRENT_TIMESTAMP,
-                 updated_at = CURRENT_TIMESTAMP"
-        );
+        $sqlEmLink = $esPg
+            ? "INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo)
+               VALUES (:estudiante_id, :responsable_id, :parentesco, 'emergencia')
+               ON CONFLICT (estudiante_id, responsable_id) DO UPDATE SET
+                   parentesco = EXCLUDED.parentesco,
+                   tipo = 'emergencia',
+                   actualizado_en = CURRENT_TIMESTAMP,
+                   updated_at = CURRENT_TIMESTAMP"
+            : "INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo)
+               VALUES (:estudiante_id, :responsable_id, :parentesco, 'emergencia')
+               ON DUPLICATE KEY UPDATE
+                   parentesco = VALUES(parentesco), tipo = 'emergencia', actualizado_en = CURRENT_TIMESTAMP,
+                   updated_at = CURRENT_TIMESTAMP";
+        $stmt = $pdo->prepare($sqlEmLink);
         $stmt->execute([
             'estudiante_id' => $studentId,
             'responsable_id' => $newEmergencyId,
@@ -357,7 +407,7 @@ try {
     }
     error_log('Error al editar apoderado: ' . $exception->getMessage());
     http_response_code(400);
-    exit($exception->getCode() === '23000'
+    exit(in_array($exception->getCode(), ['23000', '23505'], true)
         ? 'El DNI ya está registrado para otra persona.'
         : 'No se pudieron guardar los cambios del apoderado y su contacto de emergencia.');
 } catch (Throwable $exception) {

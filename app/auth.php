@@ -13,6 +13,10 @@ function require_auth(array $roles = []): void
         exit;
     }
 
+    if (empty($_SESSION['csrf_token']) && function_exists('ensure_csrf_token')) {
+        ensure_csrf_token();
+    }
+
     if ($roles !== [] && !in_array($_SESSION['rol'] ?? '', $roles, true)) {
         http_response_code(403);
         exit('No tienes permisos para acceder a esta página.');
@@ -146,14 +150,16 @@ function registrar_auditoria(string $accion, string $detalles, ?int $usuarioId =
     }
 
     try {
-        // Extraer y validar una IP única compatible con PostgreSQL inet
-        $rawIp = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? '';
-        $cleanIp = null;
-        if (!empty($rawIp)) {
-            $parts = explode(',', $rawIp);
-            $firstIp = trim($parts[0]);
-            if (filter_var($firstIp, FILTER_VALIDATE_IP)) {
-                $cleanIp = $firstIp;
+        // Obtener IP real priorizando cabecera de Cloudflare y validando formato IP
+        $cleanIp = function_exists('get_client_ip') ? get_client_ip() : null;
+        if ($cleanIp === null) {
+            $rawIp = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? '';
+            if (!empty($rawIp)) {
+                $parts = explode(',', $rawIp);
+                $firstIp = trim($parts[0]);
+                if (filter_var($firstIp, FILTER_VALIDATE_IP)) {
+                    $cleanIp = $firstIp;
+                }
             }
         }
 

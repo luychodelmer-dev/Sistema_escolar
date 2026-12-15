@@ -3,9 +3,11 @@ require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
 require_once __DIR__ . '/../../app/pagination.php';
+require_once __DIR__ . '/../../app/services/persona_service.php';
 
 // Validar seguridad y sesión stateless
 require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
+asegurar_esquema_personas_y_docentes($pdo);
 $puedeEditar = has_permission('p_padres');
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 
@@ -252,7 +254,7 @@ SELECT r.*, ar.id AS relacion_id, ar.tipo AS relacion_tipo, ar.es_apoderado,
        emergencia.dni AS emergencia_dni, emergencia.nombres AS emergencia_nombres,
        emergencia.apellido_paterno AS emergencia_apellido_paterno,
        emergencia.apellido_materno AS emergencia_apellido_materno,
-       emergencia.parentesco AS emergencia_parentesco, emergencia.celular AS emergencia_celular,
+       emergencia.parentesco AS emergencia_parentesco, emergencia.sexo AS emergencia_sexo, emergencia.celular AS emergencia_celular,
        matricula.anio, matricula.nivel_id, matricula.nivel,
        matricula.grado_id, matricula.grado, matricula.seccion_id, matricula.seccion,
        COALESCE(pagos.cantidad, 0) AS pagos_cantidad,
@@ -263,7 +265,7 @@ LEFT JOIN estudiante al ON al.id = ar.estudiante_id
 LEFT JOIN (
     SELECT er.estudiante_id, er.id AS relacion_id, contacto.id AS responsable_id, contacto.dni,
            contacto.nombres, contacto.apellido_paterno, contacto.apellido_materno,
-           contacto.celular, er.parentesco
+           contacto.sexo, contacto.celular, er.parentesco
     FROM estudiante_responsable er
     JOIN (
         SELECT estudiante_id, MIN(id) AS min_id
@@ -276,7 +278,7 @@ LEFT JOIN (
 LEFT JOIN (
     SELECT er.estudiante_id, er.id AS relacion_id, contacto.id AS responsable_id, contacto.dni,
            contacto.nombres, contacto.apellido_paterno, contacto.apellido_materno,
-           contacto.celular, er.parentesco
+           contacto.sexo, contacto.celular, er.parentesco
     FROM estudiante_responsable er
     JOIN (
         SELECT estudiante_id, MIN(id) AS min_id
@@ -289,7 +291,7 @@ LEFT JOIN (
 LEFT JOIN (
     SELECT er.estudiante_id, er.id AS relacion_id, contacto.id AS responsable_id, contacto.dni,
            contacto.nombres, contacto.apellido_paterno, contacto.apellido_materno,
-           contacto.celular, er.parentesco
+           contacto.sexo, contacto.celular, er.parentesco
     FROM estudiante_responsable er
     JOIN (
         SELECT estudiante_id, MIN(id) AS min_id
@@ -522,6 +524,7 @@ $renderApoderados = static function (array $rows, int $offset = 0) use ($puedeEd
                 . ' data-id="' . (int) $row['id'] . '" data-relacion-id="' . (int) ($row['relacion_id'] ?? 0) . '"'
                 . ' data-dni="' . $attribute($row['dni']) . '" data-nombres="' . $attribute($row['nombres']) . '"'
                 . ' data-apellido-paterno="' . $attribute($row['apellido_paterno']) . '" data-apellido-materno="' . $attribute($row['apellido_materno']) . '"'
+                . ' data-sexo="' . $attribute($row['sexo'] ?? '') . '" data-correo="' . $attribute($row['correo'] ?? '') . '"'
                 . ' data-parentesco="' . $attribute($row['parentesco']) . '" data-direccion="' . $attribute($row['direccion']) . '"'
                 . ' data-celular="' . $attribute($row['celular_actual'] ?: ($row['celular'] ?? '')) . '"'
                 . ' data-student-id="' . (int) ($row['estudiante_id'] ?? 0) . '"'
@@ -548,6 +551,7 @@ $renderApoderados = static function (array $rows, int $offset = 0) use ($puedeEd
                 . ' data-emergency-apellido-paterno="' . $attribute($row['emergencia_apellido_paterno'] ?? '') . '"'
                 . ' data-emergency-apellido-materno="' . $attribute($row['emergencia_apellido_materno'] ?? '') . '"'
                 . ' data-emergency-parentesco="' . $attribute($row['emergencia_parentesco'] ?? '') . '"'
+                . ' data-emergency-sexo="' . $attribute($row['emergencia_sexo'] ?? '') . '"'
                 . ' data-emergency-celular="' . $attribute($row['emergencia_celular'] ?? '') . '" title="Editar apoderado"><i class="bi bi-pencil-square"></i> <span class="d-none d-lg-inline">Editar</span></button>';
             echo '<form method="POST" class="delete-parent-form d-inline" action="padres.php" data-principal="' . (!empty($row['es_apoderado']) ? '1' : '0') . '">'
                 . '<input type="hidden" name="action" value="delete">'

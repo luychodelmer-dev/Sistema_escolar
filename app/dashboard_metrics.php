@@ -61,19 +61,25 @@ function get_dashboard_metrics(PDO $pdo): array
         $activeStudents = 0;
     }
 
-    // 2. Ingresos del Mes Actual e Histórico Total (en una sola consulta)
+    // 2. Ingresos del Mes Actual e Histórico Total (en una sola consulta, compatible con MySQL y PostgreSQL)
     $monthlyIncome = 0.0;
     $totalIncome = 0.0;
+    $inicioMes = date('Y-m-01');
+    $inicioMesSiguiente = date('Y-m-01', strtotime('first day of +1 month'));
+    $inicioAnio = date('Y-01-01');
+    $inicioAnioSiguiente = ((int) date('Y') + 1) . '-01-01';
     try {
-        $incomeRow = $pdo->query(
+        $incomeStmt = $pdo->prepare(
             "SELECT COALESCE(SUM(CASE
-                        WHEN YEAR(fecha_pago) = YEAR(CURDATE()) AND MONTH(fecha_pago) = MONTH(CURDATE())
+                        WHEN fecha_pago >= :inicio_mes AND fecha_pago < :fin_mes
                         THEN monto ELSE 0
                     END), 0) AS monthly_income,
                     COALESCE(SUM(monto), 0) AS total_income
              FROM pago
              WHERE LOWER(COALESCE(NULLIF(estado, ''), estado_pago, 'pagado')) NOT IN ('pendiente', 'anulado')"
-        )->fetch();
+        );
+        $incomeStmt->execute(['inicio_mes' => $inicioMes, 'fin_mes' => $inicioMesSiguiente]);
+        $incomeRow = $incomeStmt->fetch();
         if ($incomeRow) {
             $monthlyIncome = (float) $incomeRow['monthly_income'];
             $totalIncome = (float) $incomeRow['total_income'];
@@ -123,21 +129,24 @@ function get_dashboard_metrics(PDO $pdo): array
 
     $collectionPercentage = $totalFacturado > 0 ? round(($cobrado / $totalFacturado) * 100) : 100;
 
-    // 5. Historial de ingresos de los últimos 6 meses
+    // 5. Historial de ingresos de los últimos 6 meses (SQL estándar compatible con MySQL y PostgreSQL)
     $historyMonths = [];
     $rawMonthlyTotals = [];
+    $inicio6Meses = (new DateTime('first day of -5 month'))->format('Y-m-d');
     try {
-        $historyQuery = $pdo->query(
-            "SELECT DATE_FORMAT(fecha_pago, '%Y-%m') AS ym,
-                    COALESCE(SUM(monto), 0) AS total
+        $historyStmt = $pdo->prepare(
+            "SELECT fecha_pago, monto
              FROM pago
-             WHERE fecha_pago >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 5 MONTH)
+             WHERE fecha_pago >= :inicio_6m
                AND LOWER(COALESCE(NULLIF(estado, ''), estado_pago, 'pagado')) NOT IN ('pendiente', 'anulado')
-             GROUP BY ym
-             ORDER BY ym ASC"
-        )->fetchAll();
-        foreach ($historyQuery as $row) {
-            $rawMonthlyTotals[$row['ym']] = (float) $row['total'];
+             ORDER BY fecha_pago ASC"
+        );
+        $historyStmt->execute(['inicio_6m' => $inicio6Meses]);
+        foreach ($historyStmt->fetchAll() as $row) {
+            $ymKey = substr((string) ($row['fecha_pago'] ?? ''), 0, 7);
+            if ($ymKey !== '') {
+                $rawMonthlyTotals[$ymKey] = ($rawMonthlyTotals[$ymKey] ?? 0.0) + (float) $row['monto'];
+            }
         }
     } catch (Exception $e) {
         // Fallback
@@ -222,19 +231,20 @@ function get_dashboard_metrics(PDO $pdo): array
     // 7. Ingresos por concepto (en el año actual)
     $incomeByConcept = [];
     try {
-        $conceptStmt = $pdo->query(
+        $conceptStmt = $pdo->prepare(
             "SELECT 
                 UPPER(COALESCE(cp.descripcion, p.concepto, 'CUOTA PRUEBA')) AS concepto,
                 COALESCE(SUM(p.monto), 0) AS total
              FROM pago p
              LEFT JOIN concepto_pago cp ON cp.id = p.concepto_id
-             WHERE YEAR(p.fecha_pago) = YEAR(CURDATE())
+             WHERE p.fecha_pago >= :inicio_anio AND p.fecha_pago < :fin_anio
                AND LOWER(COALESCE(NULLIF(p.estado, ''), p.estado_pago, 'pagado')) NOT IN ('pendiente', 'anulado')
              GROUP BY 1
              ORDER BY total DESC
              LIMIT 5"
-        )->fetchAll();
-        foreach ($conceptStmt as $row) {
+        );
+        $conceptStmt->execute(['inicio_anio' => $inicioAnio, 'fin_anio' => $inicioAnioSiguiente]);
+        foreach ($conceptStmt->fetchAll() as $row) {
             $incomeByConcept[] = [
                 'concept' => $row['concepto'],
                 'total' => (float) $row['total'],

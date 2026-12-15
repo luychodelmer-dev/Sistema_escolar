@@ -2,10 +2,12 @@
 require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
+require_once __DIR__ . '/../../app/services/persona_service.php';
 
 // Validar seguridad y permiso granular
 require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
 require_permission('p_padres');
+asegurar_esquema_personas_y_docentes($pdo);
 
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 $mensaje_exito = '';
@@ -21,6 +23,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $nombres = trim($_POST['nombres'] ?? '');
         $apellido_paterno = trim($_POST['apellido_paterno'] ?? '');
         $apellido_materno = trim($_POST['apellido_materno'] ?? '');
+        $sexoRaw = trim($_POST['sexo'] ?? '');
+        $sexo = normalizar_sexo($sexoRaw);
+        $correo = trim($_POST['correo'] ?? '');
         $nombre_padre_adicional = trim($_POST['nombre_padre_adicional'] ?? '');
         $direccion = trim($_POST['direccion'] ?? '');
         $celular_actual = trim($_POST['celular_actual'] ?? '');
@@ -42,14 +47,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if (!empty($dni) && !empty($nombres) && !empty($apellido_paterno) && $celularesValidos) {
+    if (!es_sexo_valido_o_vacio($sexoRaw)) {
+        $mensaje_error = 'Selecciona un sexo válido.';
+    } elseif ($correo !== '' && !filter_var($correo, FILTER_VALIDATE_EMAIL)) {
+        $mensaje_error = 'El correo electrónico no tiene un formato válido.';
+    } elseif (!empty($dni) && !empty($nombres) && !empty($apellido_paterno) && $celularesValidos) {
         try {
             $sql = "INSERT INTO responsable (
-                        dni, nombres, apellido_paterno, apellido_materno, 
+                        dni, nombres, apellido_paterno, apellido_materno, sexo, correo,
                         nombre_padre_adicional, direccion, celular_actual, 
                         celular_padre, celular_madre, nro_tarjeta_apafa
                     ) VALUES (
-                        :dni, :nombres, :ap, :am, :padre_adic, :dir, :cel_act, :cel_p, :cel_m, :tarjeta
+                        :dni, :nombres, :ap, :am, :sexo, :correo, :padre_adic, :dir, :cel_act, :cel_p, :cel_m, :tarjeta
                     )";
             
             $stmt = $pdo->prepare($sql);
@@ -58,6 +67,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'nombres' => $nombres,
                 'ap' => $apellido_paterno,
                 'am' => $apellido_materno,
+                'sexo' => $sexo,
+                'correo' => $correo !== '' ? $correo : null,
                 'padre_adic' => $nombre_padre_adicional,
                 'dir' => $direccion,
                 'cel_act' => $celular_actual,
@@ -72,7 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } catch (PDOException $e) {
             error_log('Error al registrar apoderado en nuevo_padre.php: ' . $e->getMessage());
             // Manejo de errores (ej. si el DNI o Tarjeta APAFA ya existe)
-            if ($e->getCode() === '23000' || (int) ($e->errorInfo[1] ?? 0) === 1062) {
+            if (in_array((string) $e->getCode(), ['23000', '23505'], true) || (int) ($e->errorInfo[1] ?? 0) === 1062) {
                 $mensaje_error = "Error: El DNI o el Número de Tarjeta APAFA ya están registrados en el sistema.";
             } else {
                 $mensaje_error = "No se pudo registrar al apoderado. Inténtalo nuevamente.";
@@ -144,6 +155,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <div class="col-md-6">
                             <label class="form-label">Apellido Materno</label>
                             <input type="text" name="apellido_materno" class="form-control" style="text-transform: uppercase;">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="sexo">Sexo</label>
+                            <select name="sexo" id="sexo" class="form-select">
+                                <option value="">Seleccionar</option>
+                                <option value="Masculino">Masculino</option>
+                                <option value="Femenino">Femenino</option>
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label" for="correo">Correo Electrónico</label>
+                            <input type="email" name="correo" id="correo" class="form-control font-monospace" maxlength="150" placeholder="ejemplo@correo.com">
                         </div>
                         <div class="col-md-12">
                             <label class="form-label">Nombre Padre Adicional <small class="text-muted fw-normal">(Referencia complementaria)</small></label>

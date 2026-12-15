@@ -142,12 +142,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             try {
                 $pdo->beginTransaction();
-                $stmtInsertRec = $pdo->prepare('
-                    INSERT INTO recuperacion_academica (matricula_id, curso_id, nota_final_regular, estado, evaluado_por)
-                    VALUES (:mid, :cid, :nota_reg, \'Pendiente\', :uid)
-                    ON DUPLICATE KEY UPDATE
-                        nota_final_regular = VALUES(nota_final_regular), actualizado_en = CURRENT_TIMESTAMP
-                ');
+                $sqlInsertRec = db_is_pgsql($pdo)
+                    ? "INSERT INTO recuperacion_academica (matricula_id, curso_id, nota_final_regular, estado, evaluado_por)
+                       VALUES (:mid, :cid, :nota_reg, 'Pendiente', :uid)
+                       ON CONFLICT (matricula_id, curso_id)
+                       DO UPDATE SET nota_final_regular = EXCLUDED.nota_final_regular, actualizado_en = CURRENT_TIMESTAMP"
+                    : "INSERT INTO recuperacion_academica (matricula_id, curso_id, nota_final_regular, estado, evaluado_por)
+                       VALUES (:mid, :cid, :nota_reg, 'Pendiente', :uid)
+                       ON DUPLICATE KEY UPDATE
+                           nota_final_regular = VALUES(nota_final_regular), actualizado_en = CURRENT_TIMESTAMP";
+                $stmtInsertRec = $pdo->prepare($sqlInsertRec);
 
                 $stmtUpdateEst = $pdo->prepare('
                     UPDATE estudiante 

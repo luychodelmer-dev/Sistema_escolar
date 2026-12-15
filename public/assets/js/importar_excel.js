@@ -4,8 +4,60 @@
 document.addEventListener('DOMContentLoaded', () => {
     const levelSelect = document.getElementById('dl-nivel');
     const gradeSelect = document.getElementById('dl-grado');
+    const courseSelect = document.getElementById('dl-curso');
     const fileInput = document.getElementById('archivo_excel');
     const dropzoneTitle = document.getElementById('dropzone-title');
+
+    const normalizeText = (txt) => (txt || '')
+        .toString()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
+        .toUpperCase();
+
+    const allCourseOptions = courseSelect
+        ? Array.from(courseSelect.options)
+            .filter((opt) => opt.value !== '')
+            .map((opt) => ({
+                value: opt.value,
+                grado: opt.dataset.grado || '',
+                text: opt.textContent.trim()
+            }))
+        : [];
+
+    const syncCourses = () => {
+        if (!courseSelect) return;
+        const currentCourse = courseSelect.value;
+        const selectedGradeOpt = gradeSelect?.selectedOptions?.[0] || null;
+        const selectedLevelOpt = levelSelect?.selectedOptions?.[0] || null;
+
+        const gradeName = selectedGradeOpt && selectedGradeOpt.value ? normalizeText(selectedGradeOpt.dataset.gradoNombre) : '';
+        const gradeLevelName = selectedGradeOpt && selectedGradeOpt.value ? normalizeText(selectedGradeOpt.dataset.nivelNombre) : '';
+        const levelName = gradeLevelName || (selectedLevelOpt && selectedLevelOpt.value ? normalizeText(selectedLevelOpt.textContent) : '');
+
+        courseSelect.replaceChildren(new Option('Seleccionar luego en Excel', ''));
+
+        const matching = allCourseOptions.filter((item) => {
+            const cGrado = normalizeText(item.grado);
+            if (gradeName) {
+                const pref = `${gradeLevelName} - ${gradeName}`;
+                return cGrado === pref || cGrado === gradeName || (gradeLevelName && cGrado.startsWith(gradeLevelName) && cGrado.includes(gradeName));
+            }
+            if (levelName) {
+                return cGrado.startsWith(levelName) || cGrado.includes(levelName);
+            }
+            return true;
+        });
+
+        matching.forEach((item) => {
+            const opt = new Option(item.text, item.value);
+            opt.dataset.grado = item.grado;
+            if (item.value === currentCourse) {
+                opt.selected = true;
+            }
+            courseSelect.add(opt);
+        });
+    };
 
     if (levelSelect && gradeSelect) {
         const allGradeOptions = Array.from(gradeSelect.options)
@@ -37,10 +89,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 gradeSelect.add(option);
             });
+            syncCourses();
         };
 
         levelSelect.addEventListener('change', syncGrades);
+        gradeSelect.addEventListener('change', syncCourses);
         syncGrades();
+    } else {
+        syncCourses();
     }
 
     if (fileInput && dropzoneTitle) {

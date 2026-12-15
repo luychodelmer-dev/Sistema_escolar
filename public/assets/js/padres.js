@@ -32,6 +32,8 @@ document.addEventListener('DOMContentLoaded', () => {
             'edit-contact-nombres': 'nombres',
             'edit-contact-apellido-paterno': 'apellidoPaterno',
             'edit-contact-apellido-materno': 'apellidoMaterno',
+            'edit-contact-sexo': 'sexo',
+            'edit-contact-correo': 'correo',
             'edit-contact-parentesco': 'parentesco',
             'edit-contact-direccion': 'direccion',
             'edit-contact-celular': 'celular',
@@ -58,6 +60,7 @@ document.addEventListener('DOMContentLoaded', () => {
             'edit-emergency-apellido-paterno': 'emergencyApellidoPaterno',
             'edit-emergency-apellido-materno': 'emergencyApellidoMaterno',
             'edit-emergency-parentesco': 'emergencyParentesco',
+            'edit-emergency-sexo': 'emergencySexo',
             'edit-emergency-celular': 'emergencyCelular'
         };
         Object.entries(fields).forEach(([id, key]) => {

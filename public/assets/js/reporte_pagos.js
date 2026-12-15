@@ -126,14 +126,30 @@ function actualizarTotalesReporte(data) {
             if (badgeConceptos) {
                 badgeConceptos.textContent = `${data.resumen_conceptos.length} ${data.resumen_conceptos.length === 1 ? 'Concepto' : 'Conceptos'}`;
             }
-            tbodyConceptos.innerHTML = data.resumen_conceptos.map(item => `
-                <tr>
-                    <td class="fw-semibold text-dark">${item.concepto}</td>
-                    <td class="text-center text-muted">${Number(item.cantidad).toLocaleString('es-PE')}</td>
-                    <td class="text-end font-monospace fw-bold text-success">${item.monto_fmt}</td>
-                    <td class="text-end text-muted">${item.pct}%</td>
-                </tr>
-            `).join('');
+            const fragment = document.createDocumentFragment();
+            data.resumen_conceptos.forEach((item) => {
+                const tr = document.createElement('tr');
+
+                const tdConcepto = document.createElement('td');
+                tdConcepto.className = 'fw-semibold text-dark';
+                tdConcepto.textContent = String(item.concepto ?? '');
+
+                const tdCantidad = document.createElement('td');
+                tdCantidad.className = 'text-center text-muted';
+                tdCantidad.textContent = Number(item.cantidad || 0).toLocaleString('es-PE');
+
+                const tdMonto = document.createElement('td');
+                tdMonto.className = 'text-end font-monospace fw-bold text-success';
+                tdMonto.textContent = String(item.monto_fmt ?? '');
+
+                const tdPct = document.createElement('td');
+                tdPct.className = 'text-end text-muted';
+                tdPct.textContent = `${item.pct ?? 0}%`;
+
+                tr.append(tdConcepto, tdCantidad, tdMonto, tdPct);
+                fragment.appendChild(tr);
+            });
+            tbodyConceptos.replaceChildren(fragment);
             if (tfootConceptosOps) tfootConceptosOps.textContent = opsText;
             if (tfootConceptosRec) tfootConceptosRec.textContent = fmtRec;
         } else if (totalOps === 0) {

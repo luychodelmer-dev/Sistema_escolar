@@ -73,13 +73,15 @@ function manejar_ajax_calificaciones(PDO $pdo): void
         }
         $search1 = $gInfo['nivel_nombre'] . ' - ' . $gInfo['grado_nombre'];
         $search2 = '%' . $gInfo['nivel_nombre'] . '%' . $gInfo['grado_nombre'] . '%';
-        $cStmt = $pdo->prepare(
-            'SELECT id, nombre, grado 
-             FROM curso 
-             WHERE activo = TRUE AND (grado LIKE :s1 OR grado LIKE :s2) 
-             ORDER BY nombre'
-        );
-        $cStmt->execute(['s1' => $search1, 's2' => $search2]);
+        $sqlCurso = 'SELECT id, nombre, grado FROM curso WHERE activo = TRUE AND (grado LIKE :s1 OR grado LIKE :s2)';
+        $paramsCurso = ['s1' => $search1, 's2' => $search2];
+        if (strtolower((string) ($_SESSION['rol'] ?? '')) === 'profesor') {
+            $sqlCurso .= ' AND profesor_id = :prof_id';
+            $paramsCurso['prof_id'] = (int) ($_SESSION['user_id'] ?? 0);
+        }
+        $sqlCurso .= ' ORDER BY nombre';
+        $cStmt = $pdo->prepare($sqlCurso);
+        $cStmt->execute($paramsCurso);
         echo json_encode($cStmt->fetchAll(), JSON_UNESCAPED_UNICODE);
         exit;
     }
@@ -140,6 +142,14 @@ function procesar_post_calificaciones(PDO $pdo, array $post, ?int $cursoId, ?int
 
     if (!is_string($submittedToken) || !hash_equals($csrfToken, $submittedToken)) {
         return ['error' => 'Solicitud inválida. Recarga la página e inténtalo nuevamente.', 'mensaje' => ''];
+    }
+
+    if ($cursoId !== null && strtolower((string) ($_SESSION['rol'] ?? '')) === 'profesor') {
+        $ownerStmt = $pdo->prepare('SELECT 1 FROM curso WHERE id = :id AND activo = TRUE AND profesor_id = :prof_id LIMIT 1');
+        $ownerStmt->execute(['id' => $cursoId, 'prof_id' => (int) ($_SESSION['user_id'] ?? 0)]);
+        if (!$ownerStmt->fetchColumn()) {
+            return ['error' => 'No tienes permiso para modificar notas en un curso no asignado a tu cuenta.', 'mensaje' => ''];
+        }
     }
 
     if ($action === 'vaciar_notas') {
@@ -231,11 +241,15 @@ function procesar_post_calificaciones(PDO $pdo, array $post, ?int $cursoId, ?int
 
     try {
         $pdo->beginTransaction();
-        $upsertNota = $pdo->prepare(
-            'INSERT INTO calificacion (matricula_id, curso_id, periodo_id, nota)
-             VALUES (:matricula_id, :curso_id, :periodo_id, :nota)
-             ON DUPLICATE KEY UPDATE nota = VALUES(nota), actualizado_en = CURRENT_TIMESTAMP'
-        );
+        $sqlUpsertNota = db_is_pgsql($pdo)
+            ? 'INSERT INTO calificacion (matricula_id, curso_id, periodo_id, nota)
+               VALUES (:matricula_id, :curso_id, :periodo_id, :nota)
+               ON CONFLICT (matricula_id, curso_id, periodo_id)
+               DO UPDATE SET nota = EXCLUDED.nota, actualizado_en = CURRENT_TIMESTAMP'
+            : 'INSERT INTO calificacion (matricula_id, curso_id, periodo_id, nota)
+               VALUES (:matricula_id, :curso_id, :periodo_id, :nota)
+               ON DUPLICATE KEY UPDATE nota = VALUES(nota), actualizado_en = CURRENT_TIMESTAMP';
+        $upsertNota = $pdo->prepare($sqlUpsertNota);
         foreach ($notasValidadas as $mId => $nota) {
             $upsertNota->execute([
                 'matricula_id' => $mId,

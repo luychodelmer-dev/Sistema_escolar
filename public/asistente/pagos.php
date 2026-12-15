@@ -338,7 +338,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->rollBack();
                     }
                     error_log('Error al eliminar concepto de pago ID ' . $conceptoId . ': ' . $exception->getMessage());
-                    $error = ($exception->getCode() === '23000' || (int) ($exception->errorInfo[1] ?? 0) === 1451)
+                    $error = (in_array((string) $exception->getCode(), ['23000', '23503'], true) || (int) ($exception->errorInfo[1] ?? 0) === 1451)
                         ? 'No se puede eliminar: el concepto está en uso por pagos o deudas.'
                         : 'Ocurrió un error al eliminar el concepto de pago.';
                 }

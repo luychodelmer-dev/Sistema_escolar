@@ -5,6 +5,7 @@
  */
 
 require_once __DIR__ . '/excel_service.php';
+require_once __DIR__ . '/persona_service.php';
 
 /**
  * Catálogo de criterios soportados para exportación e importación Excel.
@@ -18,33 +19,33 @@ function excel_criterios_catalogo(): array
             'icono' => 'bi-journal-bookmark-fill',
             'descripcion' => 'Registra matrículas nuevas o ratificaciones con alumno, aula y apoderado.',
             'headers' => [
-                'dni_estudiante', 'nombres', 'apellido_paterno', 'apellido_materno',
+                'dni_estudiante', 'nombres', 'apellido_paterno', 'apellido_materno', 'sexo', 'correo_estudiante',
                 'anio', 'nivel', 'grado', 'seccion', 'apoderado_principal',
                 'padre_dni', 'padre_nombres', 'padre_apellido_paterno', 'padre_apellido_materno', 'padre_celular',
                 'madre_dni', 'madre_nombres', 'madre_apellido_paterno', 'madre_apellido_materno', 'madre_celular',
-                'emergencia_dni', 'emergencia_nombres', 'emergencia_apellido_paterno', 'emergencia_apellido_materno', 'emergencia_parentesco', 'emergencia_celular',
+                'emergencia_dni', 'emergencia_nombres', 'emergencia_apellido_paterno', 'emergencia_apellido_materno', 'emergencia_parentesco', 'emergencia_sexo', 'emergencia_celular',
             ],
-            'text_columns' => [0, 9, 13, 14, 18, 19, 24],
+            'text_columns' => [0, 11, 15, 16, 20, 21, 27],
         ],
         'estudiantes' => [
             'titulo' => 'Estudiantes',
             'permiso' => 'p_estudiantes',
             'icono' => 'bi-mortarboard-fill',
-            'descripcion' => 'Registra o actualiza datos personales, fecha de nacimiento y estado académico.',
-            'headers' => ['dni', 'nombres', 'apellido_paterno', 'apellido_materno', 'fecha_nacimiento', 'estado_academico'],
+            'descripcion' => 'Registra o actualiza datos personales, sexo, correo y estado académico.',
+            'headers' => ['dni', 'nombres', 'apellido_paterno', 'apellido_materno', 'sexo', 'correo', 'fecha_nacimiento', 'estado_academico'],
             'text_columns' => [0],
         ],
         'padres' => [
             'titulo' => 'Padres y Apoderados',
             'permiso' => 'p_padres',
             'icono' => 'bi-people-fill',
-            'descripcion' => 'Registra o actualiza padres/tutores, tarjetas APAFA y su vínculo con el estudiante.',
+            'descripcion' => 'Registra o actualiza padres/tutores, sexo, tarjetas APAFA y su vínculo con el estudiante.',
             'headers' => [
                 'dni_estudiante', 'tipo', 'parentesco', 'es_apoderado',
-                'dni_responsable', 'nombres', 'apellido_paterno', 'apellido_materno',
+                'dni_responsable', 'nombres', 'apellido_paterno', 'apellido_materno', 'sexo',
                 'celular', 'direccion', 'correo', 'nro_tarjeta_apafa', 'cuota_apafa',
             ],
-            'text_columns' => [0, 4, 8, 11],
+            'text_columns' => [0, 4, 9, 12],
         ],
         'calificaciones' => [
             'titulo' => 'Calificaciones y Notas',
@@ -112,7 +113,11 @@ function excel_cargar_catalogos(PDO $pdo): array
          WHERE gs.activo = TRUE AND g.activo = TRUE AND s.activo = TRUE
          ORDER BY n.id, g.numero, s.nombre'
     )->fetchAll();
-    $cursos = $pdo->query('SELECT id, nombre, grado FROM curso WHERE activo = TRUE ORDER BY grado, nombre')->fetchAll();
+    try {
+        $cursos = $pdo->query('SELECT id, nombre, grado, profesor_id FROM curso WHERE activo = TRUE ORDER BY grado, nombre')->fetchAll();
+    } catch (Throwable) {
+        $cursos = $pdo->query('SELECT id, nombre, grado FROM curso WHERE activo = TRUE ORDER BY grado, nombre')->fetchAll();
+    }
     $periodos = $pdo->query('SELECT id, nombre, fecha_inicio, fecha_fin FROM periodo_academico WHERE activo = TRUE ORDER BY fecha_inicio DESC, id DESC')->fetchAll();
     $conceptos = $pdo->query('SELECT id, descripcion, monto_default, tipo_cobro FROM concepto_pago WHERE activo = TRUE ORDER BY descripcion')->fetchAll();
 
@@ -225,7 +230,7 @@ function excel_descargar_plantilla(PDO $pdo, string $criterio, array $filtros): 
 
         if ($criterio === 'matriculas') {
             $sql = "
-                SELECT e.dni, e.nombres, e.apellido_paterno, e.apellido_materno,
+                SELECT e.dni, e.nombres, e.apellido_paterno, e.apellido_materno, e.sexo, e.correo,
                        a.anio, n.nombre AS nivel, g.nombre AS grado, s.nombre AS seccion,
                        MAX(CASE WHEN er.tipo = 'padre' THEN r.dni END) AS padre_dni,
                        MAX(CASE WHEN er.tipo = 'padre' THEN r.nombres END) AS padre_nombres,
@@ -242,6 +247,7 @@ function excel_descargar_plantilla(PDO $pdo, string $criterio, array $filtros): 
                        MAX(CASE WHEN er.tipo IN ('emergencia', 'otro') THEN r.apellido_paterno END) AS em_ap,
                        MAX(CASE WHEN er.tipo IN ('emergencia', 'otro') THEN r.apellido_materno END) AS em_am,
                        MAX(CASE WHEN er.tipo IN ('emergencia', 'otro') THEN er.parentesco END) AS em_par,
+                       MAX(CASE WHEN er.tipo IN ('emergencia', 'otro') THEN r.sexo END) AS em_sexo,
                        MAX(CASE WHEN er.tipo IN ('emergencia', 'otro') THEN r.celular END) AS em_cel,
                        MAX(CASE WHEN er.es_apoderado THEN er.tipo END) AS tipo_apoderado
                 FROM matricula m
@@ -266,16 +272,17 @@ function excel_descargar_plantilla(PDO $pdo, string $criterio, array $filtros): 
                 }
                 $rows[] = [
                     $r['dni'], $r['nombres'], $r['apellido_paterno'], $r['apellido_materno'],
+                    $r['sexo'] ?? '', $r['correo'] ?? '',
                     (int) $r['anio'], $r['nivel'], $r['grado'], $r['seccion'], $apType,
                     $r['padre_dni'] ?? '', $r['padre_nombres'] ?? '', $r['padre_ap'] ?? '', $r['padre_am'] ?? '', $r['padre_cel'] ?? '',
                     $r['madre_dni'] ?? '', $r['madre_nombres'] ?? '', $r['madre_ap'] ?? '', $r['madre_am'] ?? '', $r['madre_cel'] ?? '',
-                    $r['em_dni'] ?? '', $r['em_nombres'] ?? '', $r['em_ap'] ?? '', $r['em_am'] ?? '', $r['em_par'] ?? '', $r['em_cel'] ?? '',
+                    $r['em_dni'] ?? '', $r['em_nombres'] ?? '', $r['em_ap'] ?? '', $r['em_am'] ?? '', $r['em_par'] ?? '', $r['em_sexo'] ?? '', $r['em_cel'] ?? '',
                 ];
             }
         } elseif ($criterio === 'estudiantes') {
             $sql = "
                 SELECT DISTINCT
-                       e.id, e.dni, e.nombres, e.apellido_paterno, e.apellido_materno, e.fecha_nacimiento, e.estado_academico
+                       e.id, e.dni, e.nombres, e.apellido_paterno, e.apellido_materno, e.sexo, e.correo, e.fecha_nacimiento, e.estado_academico
                 FROM estudiante e
                 LEFT JOIN matricula m ON m.estudiante_id = e.id
                 LEFT JOIN anio a ON a.id = m.anio_id
@@ -288,13 +295,14 @@ function excel_descargar_plantilla(PDO $pdo, string $criterio, array $filtros): 
             foreach ($stmt->fetchAll() as $r) {
                 $rows[] = [
                     $r['dni'], $r['nombres'], $r['apellido_paterno'], $r['apellido_materno'],
+                    $r['sexo'] ?? '', $r['correo'] ?? '',
                     $r['fecha_nacimiento'] ?? '', $r['estado_academico'] ?? 'Activo',
                 ];
             }
         } elseif ($criterio === 'padres') {
             $sql = "
                 SELECT e.dni AS estudiante_dni, er.tipo, er.parentesco, er.es_apoderado,
-                       r.dni, r.nombres, r.apellido_paterno, r.apellido_materno,
+                       r.dni, r.nombres, r.apellido_paterno, r.apellido_materno, r.sexo,
                        r.celular, r.direccion, r.correo, r.nro_tarjeta_apafa, r.cuota_apafa
                 FROM estudiante_responsable er
                 JOIN estudiante e ON e.id = er.estudiante_id
@@ -310,7 +318,7 @@ function excel_descargar_plantilla(PDO $pdo, string $criterio, array $filtros): 
             foreach ($stmt->fetchAll() as $r) {
                 $rows[] = [
                     $r['estudiante_dni'], $r['tipo'], $r['parentesco'], !empty($r['es_apoderado']) ? 'SI' : 'NO',
-                    $r['dni'], $r['nombres'], $r['apellido_paterno'], $r['apellido_materno'] ?? '',
+                    $r['dni'], $r['nombres'], $r['apellido_paterno'], $r['apellido_materno'] ?? '', $r['sexo'] ?? '',
                     $r['celular'] ?? '', $r['direccion'] ?? '', $r['correo'] ?? '',
                     $r['nro_tarjeta_apafa'] ?? '', $r['cuota_apafa'] !== null ? (string) $r['cuota_apafa'] : '',
                 ];
@@ -349,11 +357,55 @@ function excel_descargar_plantilla(PDO $pdo, string $criterio, array $filtros): 
         }
     }
 
-    // Hoja 2: Catálogos válidos e instrucciones offline
+    // Filtrar cursos sugeridos por grado o nivel seleccionado (y por profesor si corresponde)
+    $nivelFiltroTexto = '';
+    if ($nivelId) {
+        foreach ($catalogos['niveles'] as $niv) {
+            if ((int) $niv['id'] === $nivelId) {
+                $nivelFiltroTexto = $niv['nombre'];
+                break;
+            }
+        }
+    }
+    $gradoFiltroObj = null;
+    if ($gradoId) {
+        foreach ($catalogos['grados'] as $gr) {
+            if ((int) $gr['id'] === $gradoId) {
+                $gradoFiltroObj = $gr;
+                if ($nivelFiltroTexto === '') {
+                    $nivelFiltroTexto = $gr['nivel_nombre'];
+                }
+                break;
+            }
+        }
+    }
+
+    $esProfesor = strtolower((string) ($_SESSION['rol'] ?? '')) === 'profesor';
+    $uidActual = (int) ($_SESSION['user_id'] ?? 0);
+    $cursosSugeridos = array_values(array_filter($catalogos['cursos'], static function (array $c) use ($gradoFiltroObj, $nivelFiltroTexto, $esProfesor, $uidActual): bool {
+        if ($esProfesor && (int) ($c['profesor_id'] ?? 0) !== $uidActual) {
+            return false;
+        }
+        $cGradoNorm = excel_norm_texto((string) $c['grado']);
+        if ($gradoFiltroObj !== null) {
+            $pref = excel_norm_texto($gradoFiltroObj['nivel_nombre'] . ' - ' . $gradoFiltroObj['grado_nombre']);
+            $soloGrado = excel_norm_texto($gradoFiltroObj['grado_nombre']);
+            return $cGradoNorm === $pref
+                || $cGradoNorm === $soloGrado
+                || (str_contains($cGradoNorm, excel_norm_texto($gradoFiltroObj['nivel_nombre']))
+                    && str_contains($cGradoNorm, $soloGrado));
+        }
+        if ($nivelFiltroTexto !== '') {
+            return str_contains($cGradoNorm, excel_norm_texto($nivelFiltroTexto));
+        }
+        return true;
+    }));
+
+    // Hoja 2: Catálogos válidos, instrucciones y listas desplegables nativas para Excel
     $refRows = [
         ['INSTRUCCIONES', '1. Llene la hoja "Datos" sin cambiar los nombres de las columnas de la fila 1.', ''],
         ['INSTRUCCIONES', '2. Los DNI deben tener 8 dígitos y los celulares 9 dígitos. No borre el cero inicial.', ''],
-        ['INSTRUCCIONES', '3. Guarde el archivo (.xlsx) y súbalo al sistema cuando cuente con conexión o energía eléctrica.', ''],
+        ['INSTRUCCIONES', '3. En las celdas con lista desplegable, haz clic en la flecha para elegir valores sugeridos válidos.', ''],
         ['', '', ''],
         ['AÑOS ACTIVOS', implode(', ', array_map(static fn ($a) => (string) $a['anio'], array_filter($catalogos['anios'], static fn ($a) => !empty($a['activo'])))), 'Ejemplo: ' . date('Y')],
     ];
@@ -369,13 +421,15 @@ function excel_descargar_plantilla(PDO $pdo, string $criterio, array $filtros): 
     $refRows[] = ['SECCIONES VÁLIDAS', implode(', ', array_column($catalogos['secciones'], 'nombre')), ''];
 
     if ($criterio === 'estudiantes') {
+        $refRows[] = ['SEXO VÁLIDO', 'Masculino, Femenino', 'Opcional; también acepta M / F'];
         $refRows[] = ['ESTADOS ACADÉMICOS', 'Activo, Retirado, Trasladado, Promoción, Promovido, Repitente, Recuperación', 'Por defecto: Activo'];
     } elseif ($criterio === 'padres') {
+        $refRows[] = ['SEXO VÁLIDO', 'Masculino, Femenino', 'Para padre/madre se asigna automáticamente si queda vacío'];
         $refRows[] = ['TIPO DE VÍNCULO', 'padre, madre, emergencia, otro', 'Solo puede haber un padre, una madre y un apoderado principal (SI).'];
     } elseif ($criterio === 'calificaciones') {
         $refRows[] = ['ESCALA DE NOTAS', 'AD, A, B, C', 'Use únicamente letras oficiales'];
-        $refRows[] = ['PERIODOS ACTIVOS', implode(' | ', array_column($catalogos['periodos'], 'nombre')), ''];
-        foreach ($catalogos['cursos'] as $c) {
+        $refRows[] = ['PERIODOS ACTIVOS', implode(' | ', array_column($catalogos['periodos'], 'nombre')), 'Disponible en desplegable columna "periodo"'];
+        foreach ($cursosSugeridos as $c) {
             $refRows[] = ['CURSO VÁLIDO', $c['nombre'], 'Grado: ' . $c['grado']];
         }
     } elseif ($criterio === 'pagos') {
@@ -384,7 +438,111 @@ function excel_descargar_plantilla(PDO $pdo, string $criterio, array $filtros): 
             $refRows[] = ['CONCEPTO DE PAGO', $cp['descripcion'], $tarifa . ' (' . $cp['tipo_cobro'] . ')'];
         }
     } elseif ($criterio === 'matriculas') {
+        $refRows[] = ['SEXO VÁLIDO', 'Masculino, Femenino', 'Para estudiante y contacto de emergencia'];
         $refRows[] = ['APODERADO PRINCIPAL', 'PADRE, MADRE o EMERGENCIA', 'Debe coincidir con el bloque cuyos datos fueron llenados.'];
+    }
+
+    // Columnas dedicadas (D, E, F...) en Catalogos_Instrucciones para rangos exactos de listas desplegables en Excel
+    $cursosNombresUnicos = [];
+    foreach ($cursosSugeridos as $cs) {
+        $nom = trim((string) $cs['nombre']);
+        if ($nom !== '' && !in_array($nom, $cursosNombresUnicos, true)) {
+            $cursosNombresUnicos[] = $nom;
+        }
+    }
+    $periodosLista = array_values(array_filter(array_map(static fn ($p) => trim((string) $p['nombre']), $catalogos['periodos'])));
+    $nivelesLista = array_values(array_filter(array_map(static fn ($n) => trim((string) $n['nombre']), $catalogos['niveles'])));
+    $seccionesLista = array_values(array_filter(array_map(static fn ($s) => trim((string) $s['nombre']), $catalogos['secciones'])));
+    $gradosLista = [];
+    foreach ($catalogos['grados'] as $gr) {
+        if ($nivelFiltroTexto !== '' && excel_norm_texto($gr['nivel_nombre']) !== excel_norm_texto($nivelFiltroTexto)) {
+            continue;
+        }
+        $gNom = trim((string) $gr['nombre']);
+        if ($gNom !== '' && !in_array($gNom, $gradosLista, true)) {
+            $gradosLista[] = $gNom;
+        }
+    }
+
+    $maxExtraListLen = max(
+        count($refRows),
+        count($cursosNombresUnicos),
+        count($periodosLista),
+        count($nivelesLista),
+        count($gradosLista),
+        count($seccionesLista)
+    );
+    for ($i = 0; $i < $maxExtraListLen; $i++) {
+        if (!isset($refRows[$i])) {
+            $refRows[$i] = ['', '', ''];
+        }
+        $refRows[$i][3] = $cursosNombresUnicos[$i] ?? '';
+        $refRows[$i][4] = $periodosLista[$i] ?? '';
+        $refRows[$i][5] = $nivelesLista[$i] ?? '';
+        $refRows[$i][6] = $gradosLista[$i] ?? '';
+        $refRows[$i][7] = $seccionesLista[$i] ?? '';
+    }
+
+    $maxValidationRow = max(200, count($rows) + 50);
+    $validations = [];
+    if ($criterio === 'calificaciones') {
+        if (!empty($nivelesLista)) {
+            $validations[] = [
+                'sqref' => "B2:B{$maxValidationRow}",
+                'formula1' => "'Catalogos_Instrucciones'!\$F\$2:\$F\$" . (count($nivelesLista) + 1),
+                'prompt_title' => 'Nivel educativo',
+                'prompt' => 'Selecciona un nivel oficial de la institución.',
+            ];
+        }
+        if (!empty($gradosLista)) {
+            $validations[] = [
+                'sqref' => "C2:C{$maxValidationRow}",
+                'formula1' => "'Catalogos_Instrucciones'!\$G\$2:\$G\$" . (count($gradosLista) + 1),
+                'prompt_title' => 'Grado',
+                'prompt' => 'Selecciona un grado válido.',
+            ];
+        }
+        if (!empty($seccionesLista)) {
+            $validations[] = [
+                'sqref' => "D2:D{$maxValidationRow}",
+                'formula1' => "'Catalogos_Instrucciones'!\$H\$2:\$H\$" . (count($seccionesLista) + 1),
+                'prompt_title' => 'Sección',
+                'prompt' => 'Selecciona una sección activa.',
+            ];
+        }
+        if (!empty($cursosNombresUnicos)) {
+            $validations[] = [
+                'sqref' => "E2:E{$maxValidationRow}",
+                'formula1' => "'Catalogos_Instrucciones'!\$D\$2:\$D\$" . (count($cursosNombresUnicos) + 1),
+                'prompt_title' => 'Curso sugerido',
+                'prompt' => 'Cursos registrados según el grado/nivel seleccionado.',
+            ];
+        }
+        if (!empty($periodosLista)) {
+            $validations[] = [
+                'sqref' => "F2:F{$maxValidationRow}",
+                'formula1' => "'Catalogos_Instrucciones'!\$E\$2:\$E\$" . (count($periodosLista) + 1),
+                'prompt_title' => 'Periodo académico',
+                'prompt' => 'Selecciona un periodo activo de evaluación.',
+            ];
+        }
+        $validations[] = [
+            'sqref' => "I2:I{$maxValidationRow}",
+            'formula1' => '"AD,A,B,C"',
+            'prompt_title' => 'Calificación literal',
+            'prompt' => 'Elige AD, A, B o C.',
+        ];
+    } elseif ($criterio === 'estudiantes') {
+        $validations[] = ['sqref' => "E2:E{$maxValidationRow}", 'formula1' => '"Masculino,Femenino"'];
+        $validations[] = ['sqref' => "H2:H{$maxValidationRow}", 'formula1' => '"Activo,Retirado,Trasladado,Promoción,Promovido,Repitente,Recuperación"'];
+    } elseif ($criterio === 'matriculas') {
+        $validations[] = ['sqref' => "E2:E{$maxValidationRow}", 'formula1' => '"Masculino,Femenino"'];
+        $validations[] = ['sqref' => "K2:K{$maxValidationRow}", 'formula1' => '"PADRE,MADRE,EMERGENCIA"'];
+        $validations[] = ['sqref' => "AA2:AA{$maxValidationRow}", 'formula1' => '"Masculino,Femenino"'];
+    } elseif ($criterio === 'padres') {
+        $validations[] = ['sqref' => "B2:B{$maxValidationRow}", 'formula1' => '"padre,madre,emergencia,otro"'];
+        $validations[] = ['sqref' => "D2:D{$maxValidationRow}", 'formula1' => '"SI,NO"'];
+        $validations[] = ['sqref' => "I2:I{$maxValidationRow}", 'formula1' => '"Masculino,Femenino"'];
     }
 
     $sheets = [
@@ -395,10 +553,11 @@ function excel_descargar_plantilla(PDO $pdo, string $criterio, array $filtros): 
             'text_columns' => $meta['text_columns'],
             'freeze_header' => true,
             'auto_filter' => true,
+            'validations' => $validations,
         ],
         [
             'name' => 'Catalogos_Instrucciones',
-            'headers' => ['CATEGORIA', 'VALORES_VALIDOS', 'OBSERVACION'],
+            'headers' => ['CATEGORIA', 'VALORES_VALIDOS', 'OBSERVACION', 'LISTA_CURSOS_SUGERIDOS', 'LISTA_PERIODOS', 'LISTA_NIVELES', 'LISTA_GRADOS', 'LISTA_SECCIONES'],
             'rows' => $refRows,
             'freeze_header' => true,
             'auto_filter' => false,
@@ -476,6 +635,9 @@ function excel_analizar_importacion(PDO $pdo, string $criterio, array $parsed): 
             $nombres = excel_upper($row['nombres'] ?? '');
             $ap = excel_upper($row['apellido_paterno'] ?? '');
             $am = excel_upper($row['apellido_materno'] ?? '');
+            $sexoRaw = trim((string) ($row['sexo'] ?? ''));
+            $sexoEst = normalizar_sexo($sexoRaw);
+            $correoEst = strtolower(trim((string) ($row['correo_estudiante'] ?? $row['correo'] ?? '')));
             $anio = (int) ($row['anio'] ?? 0);
             $nivel = trim($row['nivel'] ?? '');
             $grado = trim($row['grado'] ?? '');
@@ -497,6 +659,10 @@ function excel_analizar_importacion(PDO $pdo, string $criterio, array $parsed): 
                 $entry['mensaje'] = 'El DNI del estudiante debe tener 8 dígitos.';
             } elseif (!$existingStudent && ($nombres === '' || $ap === '' || $am === '')) {
                 $entry['mensaje'] = 'Para estudiante nuevo, completa nombres, apellido paterno y materno.';
+            } elseif (!es_sexo_valido_o_vacio($sexoRaw)) {
+                $entry['mensaje'] = 'El campo sexo del estudiante debe ser Masculino o Femenino.';
+            } elseif ($correoEst !== '' && (!filter_var($correoEst, FILTER_VALIDATE_EMAIL) || strlen($correoEst) > 120)) {
+                $entry['mensaje'] = 'El correo institucional del estudiante no es válido.';
             } elseif ($yearId === null) {
                 $entry['mensaje'] = "El año {$anio} no existe o no está activo.";
             } elseif (!$aula) {
@@ -528,10 +694,20 @@ function excel_analizar_importacion(PDO $pdo, string $criterio, array $parsed): 
                         $cAm = excel_upper($row[$prefix . '_apellido_materno'] ?? '');
                         $cCel = trim($row[$prefix . '_celular'] ?? '');
                         $cPar = excel_upper($row[$prefix . '_parentesco'] ?? ($prefix === 'padre' ? 'PADRE' : ($prefix === 'madre' ? 'MADRE' : '')));
+                        $cSexoRaw = trim((string) ($row[$prefix . '_sexo'] ?? ''));
+                        $cSexo = match ($prefix) {
+                            'padre' => 'Masculino',
+                            'madre' => 'Femenino',
+                            default => normalizar_sexo($cSexoRaw),
+                        };
 
                         $hasAny = ($cDni !== '' || $cNom !== '' || $cAp !== '' || $cAm !== '' || $cCel !== '');
                         if (!$hasAny) {
                             continue;
+                        }
+                        if ($prefix === 'emergencia' && !es_sexo_valido_o_vacio($cSexoRaw)) {
+                            $contactErr = 'Emergencia: el sexo debe ser Masculino o Femenino.';
+                            break;
                         }
                         if (!preg_match('/^\d{8}$/', $cDni)) {
                             $contactErr = "{$cfg['label']}: el DNI debe tener 8 dígitos.";
@@ -551,7 +727,7 @@ function excel_analizar_importacion(PDO $pdo, string $criterio, array $parsed): 
                         }
                         $contacts[$prefix] = [
                             'dni' => $cDni, 'nombres' => $cNom, 'apellido_paterno' => $cAp,
-                            'apellido_materno' => $cAm, 'celular' => $cCel, 'parentesco' => $cPar,
+                            'apellido_materno' => $cAm, 'sexo' => $cSexo, 'celular' => $cCel, 'parentesco' => $cPar,
                         ];
                     }
 
@@ -587,6 +763,8 @@ function excel_analizar_importacion(PDO $pdo, string $criterio, array $parsed): 
                                 'nombres' => $nombres,
                                 'apellido_paterno' => $ap,
                                 'apellido_materno' => $am,
+                                'sexo' => $sexoEst,
+                                'correo' => $correoEst !== '' ? $correoEst : null,
                                 'anio_id' => $yearId,
                                 'anio' => $anio,
                                 'nivel_id' => (int) $aula['nivel_id'],
@@ -604,6 +782,9 @@ function excel_analizar_importacion(PDO $pdo, string $criterio, array $parsed): 
             $nombres = excel_upper($row['nombres'] ?? '');
             $ap = excel_upper($row['apellido_paterno'] ?? '');
             $am = excel_upper($row['apellido_materno'] ?? '');
+            $sexoRaw = trim((string) ($row['sexo'] ?? ''));
+            $sexoEst = normalizar_sexo($sexoRaw);
+            $correoEst = strtolower(trim((string) ($row['correo_institucional'] ?? $row['correo_estudiante'] ?? $row['correo'] ?? '')));
             $fnacRaw = trim($row['fecha_nacimiento'] ?? '');
             $fnac = $fnacRaw === '' ? null : excel_normalizar_fecha($fnacRaw);
             $estadoRaw = trim($row['estado_academico'] ?? 'Activo');
@@ -621,6 +802,10 @@ function excel_analizar_importacion(PDO $pdo, string $criterio, array $parsed): 
                 $entry['mensaje'] = 'El DNI debe tener 8 dígitos.';
             } elseif ($nombres === '' || $ap === '' || $am === '') {
                 $entry['mensaje'] = 'Completa nombres, apellido paterno y apellido materno.';
+            } elseif (!es_sexo_valido_o_vacio($sexoRaw)) {
+                $entry['mensaje'] = 'El campo sexo debe ser Masculino o Femenino.';
+            } elseif ($correoEst !== '' && (!filter_var($correoEst, FILTER_VALIDATE_EMAIL) || strlen($correoEst) > 120)) {
+                $entry['mensaje'] = 'El correo institucional no es válido.';
             } elseif ($fnacRaw !== '' && $fnac === null) {
                 $entry['mensaje'] = 'Fecha de nacimiento inválida (usa YYYY-MM-DD o DD/MM/YYYY).';
             } elseif ($matchedState === null) {
@@ -633,6 +818,8 @@ function excel_analizar_importacion(PDO $pdo, string $criterio, array $parsed): 
                     'nombres' => $nombres,
                     'apellido_paterno' => $ap,
                     'apellido_materno' => $am,
+                    'sexo' => $sexoEst,
+                    'correo' => $correoEst !== '' ? $correoEst : null,
                     'fecha_nacimiento' => $fnac,
                     'estado_academico' => $matchedState,
                 ];
@@ -646,9 +833,15 @@ function excel_analizar_importacion(PDO $pdo, string $criterio, array $parsed): 
             $nombres = excel_upper($row['nombres'] ?? '');
             $ap = excel_upper($row['apellido_paterno'] ?? '');
             $am = excel_upper($row['apellido_materno'] ?? '');
+            $sexoRaw = trim((string) ($row['sexo'] ?? ''));
+            $sexoResp = match ($tipo) {
+                'padre' => normalizar_sexo($sexoRaw) ?? 'Masculino',
+                'madre' => normalizar_sexo($sexoRaw) ?? 'Femenino',
+                default => normalizar_sexo($sexoRaw),
+            };
             $celular = trim($row['celular'] ?? '');
             $direccion = trim($row['direccion'] ?? '');
-            $correo = trim($row['correo'] ?? '');
+            $correo = strtolower(trim((string) ($row['correo'] ?? '')));
             $tarjeta = trim($row['nro_tarjeta_apafa'] ?? '');
             $cuotaRaw = trim($row['cuota_apafa'] ?? '');
             $cuota = $cuotaRaw === '' ? 0.0 : (is_numeric($cuotaRaw) ? round((float) $cuotaRaw, 2) : -1);
@@ -664,8 +857,12 @@ function excel_analizar_importacion(PDO $pdo, string $criterio, array $parsed): 
                 $entry['mensaje'] = 'El DNI del responsable debe tener 8 dígitos.';
             } elseif ($nombres === '' || $ap === '') {
                 $entry['mensaje'] = 'Completa nombres y apellido paterno del responsable.';
+            } elseif (!es_sexo_valido_o_vacio($sexoRaw)) {
+                $entry['mensaje'] = 'El campo sexo del responsable debe ser Masculino o Femenino.';
             } elseif ($celular !== '' && !preg_match('/^\d{9}$/', $celular)) {
                 $entry['mensaje'] = 'El celular debe tener 9 dígitos.';
+            } elseif ($correo !== '' && (!filter_var($correo, FILTER_VALIDATE_EMAIL) || strlen($correo) > 120)) {
+                $entry['mensaje'] = 'El correo del responsable no es válido.';
             } elseif ($cuota < 0) {
                 $entry['mensaje'] = 'La cuota APAFA debe ser un monto válido.';
             } else {
@@ -687,6 +884,7 @@ function excel_analizar_importacion(PDO $pdo, string $criterio, array $parsed): 
                     'nombres' => $nombres,
                     'apellido_paterno' => $ap,
                     'apellido_materno' => $am,
+                    'sexo' => $sexoResp,
                     'celular' => $celular,
                     'direccion' => $direccion,
                     'correo' => $correo,
@@ -740,6 +938,9 @@ function excel_analizar_importacion(PDO $pdo, string $criterio, array $parsed): 
                 }
                 if (!$cursoMatch) {
                     $entry['mensaje'] = "Curso '{$cursoNombre}' no está asignado a {$aula['nivel_nombre']} - {$aula['grado_nombre']}.";
+                } elseif (strtolower((string) ($_SESSION['rol'] ?? '')) === 'profesor'
+                    && (int) ($cursoMatch['profesor_id'] ?? 0) !== (int) ($_SESSION['user_id'] ?? 0)) {
+                    $entry['mensaje'] = "No tienes asignado el curso '{$cursoMatch['nombre']}' para registrar notas.";
                 } else {
                     $matStmt = $pdo->prepare(
                         'SELECT id FROM matricula
@@ -888,66 +1089,109 @@ function excel_ejecutar_importacion(PDO $pdo, string $criterio, array $analyzedR
             $pdo->exec('SAVEPOINT ' . $savepoint);
 
             try {
+                $esPg = db_is_pgsql($pdo);
                 if ($criterio === 'matriculas') {
                     $studentId = $data['existing_student_id'];
                     if (!$studentId) {
-                        $stStmt = $pdo->prepare(
-                            'INSERT INTO estudiante (dni, nombres, apellido_paterno, apellido_materno)
-                             VALUES (:dni, :nombres, :ap, :am)
-                             ON DUPLICATE KEY UPDATE
-                                id = LAST_INSERT_ID(id),
-                                nombres = VALUES(nombres),
-                                apellido_paterno = VALUES(apellido_paterno),
-                                apellido_materno = VALUES(apellido_materno)'
-                        );
+                        $sqlEstMat = $esPg
+                            ? "INSERT INTO estudiante (dni, nombres, apellido_paterno, apellido_materno, sexo, correo)
+                               VALUES (:dni, :nombres, :ap, :am, :sexo, :correo)
+                               ON CONFLICT (dni) DO UPDATE SET
+                                   nombres = EXCLUDED.nombres,
+                                   apellido_paterno = EXCLUDED.apellido_paterno,
+                                   apellido_materno = EXCLUDED.apellido_materno,
+                                   sexo = COALESCE(EXCLUDED.sexo, estudiante.sexo),
+                                   correo = COALESCE(NULLIF(EXCLUDED.correo, ''), estudiante.correo)
+                               RETURNING id"
+                            : 'INSERT INTO estudiante (dni, nombres, apellido_paterno, apellido_materno, sexo, correo)
+                               VALUES (:dni, :nombres, :ap, :am, :sexo, :correo)
+                               ON DUPLICATE KEY UPDATE
+                                  id = LAST_INSERT_ID(id),
+                                  nombres = VALUES(nombres),
+                                  apellido_paterno = VALUES(apellido_paterno),
+                                  apellido_materno = VALUES(apellido_materno),
+                                  sexo = COALESCE(VALUES(sexo), sexo),
+                                  correo = COALESCE(NULLIF(VALUES(correo), \'\'), correo)';
+                        $stStmt = $pdo->prepare($sqlEstMat);
                         $stStmt->execute([
                             'dni' => $data['dni'],
                             'nombres' => $data['nombres'],
                             'ap' => $data['apellido_paterno'],
                             'am' => $data['apellido_materno'],
+                            'sexo' => $data['sexo'],
+                            'correo' => $data['correo'],
                         ]);
-                        $studentId = (int) $pdo->lastInsertId();
+                        $studentId = $esPg ? (int) $stStmt->fetchColumn() : (int) $pdo->lastInsertId();
+                    } elseif ($data['sexo'] !== null || $data['correo'] !== null) {
+                        $pdo->prepare(
+                            'UPDATE estudiante
+                             SET sexo = COALESCE(:sexo, sexo),
+                                 correo = COALESCE(:correo, correo),
+                                 actualizado_en = CURRENT_TIMESTAMP
+                             WHERE id = :id'
+                        )->execute([
+                            'sexo' => $data['sexo'],
+                            'correo' => $data['correo'],
+                            'id' => $studentId,
+                        ]);
                     }
 
                     $primaryId = $data['existing_primary_id'];
                     if (!empty($data['contacts'])) {
-                        $pdo->prepare('UPDATE estudiante_responsable SET es_apoderado = 0 WHERE estudiante_id = :eid')
+                        $pdo->prepare('UPDATE estudiante_responsable SET es_apoderado = FALSE WHERE estudiante_id = :eid')
                             ->execute(['eid' => $studentId]);
 
                         foreach ($data['contacts'] as $tipo => $c) {
-                            $rStmt = $pdo->prepare(
-                                "INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, celular)
-                                 VALUES (:dni, :nombres, :ap, :am, :cel)
-                                 ON DUPLICATE KEY UPDATE
-                                    id = LAST_INSERT_ID(id),
-                                    nombres = VALUES(nombres),
-                                    apellido_paterno = VALUES(apellido_paterno),
-                                    apellido_materno = VALUES(apellido_materno),
-                                    celular = COALESCE(NULLIF(VALUES(celular), ''), celular)"
-                            );
+                            $sqlRespUp = $esPg
+                                ? "INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, sexo, celular)
+                                   VALUES (:dni, :nombres, :ap, :am, :sexo, :cel)
+                                   ON CONFLICT (dni) DO UPDATE SET
+                                      nombres = EXCLUDED.nombres,
+                                      apellido_paterno = EXCLUDED.apellido_paterno,
+                                      apellido_materno = EXCLUDED.apellido_materno,
+                                      sexo = COALESCE(EXCLUDED.sexo, responsable.sexo),
+                                      celular = COALESCE(NULLIF(EXCLUDED.celular, ''), responsable.celular)
+                                   RETURNING id"
+                                : "INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, sexo, celular)
+                                   VALUES (:dni, :nombres, :ap, :am, :sexo, :cel)
+                                   ON DUPLICATE KEY UPDATE
+                                      id = LAST_INSERT_ID(id),
+                                      nombres = VALUES(nombres),
+                                      apellido_paterno = VALUES(apellido_paterno),
+                                      apellido_materno = VALUES(apellido_materno),
+                                      sexo = COALESCE(VALUES(sexo), sexo),
+                                      celular = COALESCE(NULLIF(VALUES(celular), ''), celular)";
+                            $rStmt = $pdo->prepare($sqlRespUp);
                             $rStmt->execute([
                                 'dni' => $c['dni'],
                                 'nombres' => $c['nombres'],
                                 'ap' => $c['apellido_paterno'],
                                 'am' => $c['apellido_materno'],
+                                'sexo' => $c['sexo'] ?? null,
                                 'cel' => $c['celular'],
                             ]);
-                            $respId = (int) $pdo->lastInsertId();
+                            $respId = $esPg ? (int) $rStmt->fetchColumn() : (int) $pdo->lastInsertId();
                             $isPrimary = ($tipo === $data['apoderado_tipo']);
-                            $erStmt = $pdo->prepare(
-                                'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo, es_apoderado)
-                                 VALUES (:eid, :rid, :par, :tipo, :es_apod)
-                                 ON DUPLICATE KEY UPDATE
-                                    parentesco = VALUES(parentesco),
-                                    tipo = VALUES(tipo),
-                                    es_apoderado = VALUES(es_apoderado)'
-                            );
+                            $sqlErUp = $esPg
+                                ? 'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo, es_apoderado)
+                                   VALUES (:eid, :rid, :par, :tipo, :es_apod)
+                                   ON CONFLICT (estudiante_id, responsable_id) DO UPDATE SET
+                                      parentesco = EXCLUDED.parentesco,
+                                      tipo = EXCLUDED.tipo,
+                                      es_apoderado = EXCLUDED.es_apoderado'
+                                : 'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo, es_apoderado)
+                                   VALUES (:eid, :rid, :par, :tipo, :es_apod)
+                                   ON DUPLICATE KEY UPDATE
+                                      parentesco = VALUES(parentesco),
+                                      tipo = VALUES(tipo),
+                                      es_apoderado = VALUES(es_apoderado)';
+                            $erStmt = $pdo->prepare($sqlErUp);
                             $erStmt->execute([
                                 'eid' => $studentId,
                                 'rid' => $respId,
                                 'par' => $c['parentesco'] ?: 'APODERADO',
                                 'tipo' => $tipo,
-                                'es_apod' => $isPrimary ? 1 : 0,
+                                'es_apod' => db_bool($pdo, $isPrimary),
                             ]);
                             if ($isPrimary) {
                                 $primaryId = $respId;
@@ -968,55 +1212,85 @@ function excel_ejecutar_importacion(PDO $pdo, string $criterio, array $analyzedR
                         'reg' => $_SESSION['user_id'] ?? null,
                     ]);
                 } elseif ($criterio === 'estudiantes') {
-                    $stStmt = $pdo->prepare(
-                        'INSERT INTO estudiante (dni, nombres, apellido_paterno, apellido_materno, fecha_nacimiento, estado_academico)
-                         VALUES (:dni, :nombres, :ap, :am, :fnac, :estado)
-                         ON DUPLICATE KEY UPDATE
-                            nombres = VALUES(nombres),
-                            apellido_paterno = VALUES(apellido_paterno),
-                            apellido_materno = VALUES(apellido_materno),
-                            fecha_nacimiento = COALESCE(VALUES(fecha_nacimiento), fecha_nacimiento),
-                            estado_academico = VALUES(estado_academico),
-                            actualizado_en = CURRENT_TIMESTAMP'
-                    );
+                    $sqlEstUp = $esPg
+                        ? "INSERT INTO estudiante (dni, nombres, apellido_paterno, apellido_materno, sexo, correo, fecha_nacimiento, estado_academico)
+                           VALUES (:dni, :nombres, :ap, :am, :sexo, :correo, :fnac, :estado)
+                           ON CONFLICT (dni) DO UPDATE SET
+                              nombres = EXCLUDED.nombres,
+                              apellido_paterno = EXCLUDED.apellido_paterno,
+                              apellido_materno = EXCLUDED.apellido_materno,
+                              sexo = COALESCE(EXCLUDED.sexo, estudiante.sexo),
+                              correo = COALESCE(NULLIF(EXCLUDED.correo, ''), estudiante.correo),
+                              fecha_nacimiento = COALESCE(EXCLUDED.fecha_nacimiento, estudiante.fecha_nacimiento),
+                              estado_academico = EXCLUDED.estado_academico,
+                              actualizado_en = CURRENT_TIMESTAMP"
+                        : 'INSERT INTO estudiante (dni, nombres, apellido_paterno, apellido_materno, sexo, correo, fecha_nacimiento, estado_academico)
+                           VALUES (:dni, :nombres, :ap, :am, :sexo, :correo, :fnac, :estado)
+                           ON DUPLICATE KEY UPDATE
+                              nombres = VALUES(nombres),
+                              apellido_paterno = VALUES(apellido_paterno),
+                              apellido_materno = VALUES(apellido_materno),
+                              sexo = COALESCE(VALUES(sexo), sexo),
+                              correo = COALESCE(NULLIF(VALUES(correo), \'\'), correo),
+                              fecha_nacimiento = COALESCE(VALUES(fecha_nacimiento), fecha_nacimiento),
+                              estado_academico = VALUES(estado_academico),
+                              actualizado_en = CURRENT_TIMESTAMP';
+                    $stStmt = $pdo->prepare($sqlEstUp);
                     $stStmt->execute([
                         'dni' => $data['dni'],
                         'nombres' => $data['nombres'],
                         'ap' => $data['apellido_paterno'],
                         'am' => $data['apellido_materno'],
+                        'sexo' => $data['sexo'],
+                        'correo' => $data['correo'],
                         'fnac' => $data['fecha_nacimiento'],
                         'estado' => $data['estado_academico'],
                     ]);
                 } elseif ($criterio === 'padres') {
-                    $rStmt = $pdo->prepare(
-                        "INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, celular, direccion, correo, nro_tarjeta_apafa, cuota_apafa)
-                         VALUES (:dni, :nombres, :ap, :am, :cel, :dir, :correo, :tarjeta, :cuota)
-                         ON DUPLICATE KEY UPDATE
-                            id = LAST_INSERT_ID(id),
-                            nombres = VALUES(nombres),
-                            apellido_paterno = VALUES(apellido_paterno),
-                            apellido_materno = VALUES(apellido_materno),
-                            celular = COALESCE(NULLIF(VALUES(celular), ''), celular),
-                            direccion = COALESCE(NULLIF(VALUES(direccion), ''), direccion),
-                            correo = COALESCE(NULLIF(VALUES(correo), ''), correo),
-                            nro_tarjeta_apafa = COALESCE(VALUES(nro_tarjeta_apafa), nro_tarjeta_apafa),
-                            cuota_apafa = CASE WHEN VALUES(cuota_apafa) > 0 THEN VALUES(cuota_apafa) ELSE cuota_apafa END"
-                    );
+                    $sqlPadreUp = $esPg
+                        ? "INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, sexo, celular, direccion, correo, nro_tarjeta_apafa, cuota_apafa)
+                           VALUES (:dni, :nombres, :ap, :am, :sexo, :cel, :dir, :correo, :tarjeta, :cuota)
+                           ON CONFLICT (dni) DO UPDATE SET
+                              nombres = EXCLUDED.nombres,
+                              apellido_paterno = EXCLUDED.apellido_paterno,
+                              apellido_materno = EXCLUDED.apellido_materno,
+                              sexo = COALESCE(EXCLUDED.sexo, responsable.sexo),
+                              celular = COALESCE(NULLIF(EXCLUDED.celular, ''), responsable.celular),
+                              direccion = COALESCE(NULLIF(EXCLUDED.direccion, ''), responsable.direccion),
+                              correo = COALESCE(NULLIF(EXCLUDED.correo, ''), responsable.correo),
+                              nro_tarjeta_apafa = COALESCE(EXCLUDED.nro_tarjeta_apafa, responsable.nro_tarjeta_apafa),
+                              cuota_apafa = CASE WHEN EXCLUDED.cuota_apafa > 0 THEN EXCLUDED.cuota_apafa ELSE responsable.cuota_apafa END
+                           RETURNING id"
+                        : "INSERT INTO responsable (dni, nombres, apellido_paterno, apellido_materno, sexo, celular, direccion, correo, nro_tarjeta_apafa, cuota_apafa)
+                           VALUES (:dni, :nombres, :ap, :am, :sexo, :cel, :dir, :correo, :tarjeta, :cuota)
+                           ON DUPLICATE KEY UPDATE
+                              id = LAST_INSERT_ID(id),
+                              nombres = VALUES(nombres),
+                              apellido_paterno = VALUES(apellido_paterno),
+                              apellido_materno = VALUES(apellido_materno),
+                              sexo = COALESCE(VALUES(sexo), sexo),
+                              celular = COALESCE(NULLIF(VALUES(celular), ''), celular),
+                              direccion = COALESCE(NULLIF(VALUES(direccion), ''), direccion),
+                              correo = COALESCE(NULLIF(VALUES(correo), ''), correo),
+                              nro_tarjeta_apafa = COALESCE(VALUES(nro_tarjeta_apafa), nro_tarjeta_apafa),
+                              cuota_apafa = CASE WHEN VALUES(cuota_apafa) > 0 THEN VALUES(cuota_apafa) ELSE cuota_apafa END";
+                    $rStmt = $pdo->prepare($sqlPadreUp);
                     $rStmt->execute([
                         'dni' => $data['dni'],
                         'nombres' => $data['nombres'],
                         'ap' => $data['apellido_paterno'],
                         'am' => $data['apellido_materno'],
+                        'sexo' => $data['sexo'],
                         'cel' => $data['celular'],
                         'dir' => $data['direccion'],
                         'correo' => $data['correo'],
                         'tarjeta' => $data['nro_tarjeta_apafa'],
                         'cuota' => $data['cuota_apafa'],
                     ]);
-                    $respId = (int) $pdo->lastInsertId();
+                    $respId = $esPg ? (int) $rStmt->fetchColumn() : (int) $pdo->lastInsertId();
 
                     if ($data['es_apoderado']) {
-                        $pdo->prepare('UPDATE estudiante_responsable SET es_apoderado = 0 WHERE estudiante_id = :eid')
+                        $pdo->prepare('UPDATE estudiante_responsable SET es_apoderado = FALSE WHERE estudiante_id = :eid')
                             ->execute(['eid' => $data['estudiante_id']]);
                     }
                     if (in_array($data['tipo'], ['padre', 'madre'], true)) {
@@ -1024,30 +1298,42 @@ function excel_ejecutar_importacion(PDO $pdo, string $criterio, array $analyzedR
                             ->execute(['eid' => $data['estudiante_id'], 'tipo' => $data['tipo'], 'rid' => $respId]);
                     }
 
-                    $erStmt = $pdo->prepare(
-                        'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo, es_apoderado)
-                         VALUES (:eid, :rid, :par, :tipo, :es_apod)
-                         ON DUPLICATE KEY UPDATE
-                            parentesco = VALUES(parentesco),
-                            tipo = VALUES(tipo),
-                            es_apoderado = VALUES(es_apoderado)'
-                    );
+                    $sqlErPadre = $esPg
+                        ? 'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo, es_apoderado)
+                           VALUES (:eid, :rid, :par, :tipo, :es_apod)
+                           ON CONFLICT (estudiante_id, responsable_id) DO UPDATE SET
+                              parentesco = EXCLUDED.parentesco,
+                              tipo = EXCLUDED.tipo,
+                              es_apoderado = EXCLUDED.es_apoderado'
+                        : 'INSERT INTO estudiante_responsable (estudiante_id, responsable_id, parentesco, tipo, es_apoderado)
+                           VALUES (:eid, :rid, :par, :tipo, :es_apod)
+                           ON DUPLICATE KEY UPDATE
+                              parentesco = VALUES(parentesco),
+                              tipo = VALUES(tipo),
+                              es_apoderado = VALUES(es_apoderado)';
+                    $erStmt = $pdo->prepare($sqlErPadre);
                     $erStmt->execute([
                         'eid' => $data['estudiante_id'],
                         'rid' => $respId,
                         'par' => $data['parentesco'],
                         'tipo' => $data['tipo'],
-                        'es_apod' => $data['es_apoderado'] ? 1 : 0,
+                        'es_apod' => db_bool($pdo, (bool) $data['es_apoderado']),
                     ]);
                 } elseif ($criterio === 'calificaciones') {
-                    $cStmt = $pdo->prepare(
-                        'INSERT INTO calificacion (matricula_id, curso_id, periodo_id, nota, observacion, actualizado_en)
-                         VALUES (:mid, :cid, :pid, :nota, :obs, CURRENT_TIMESTAMP)
-                         ON DUPLICATE KEY UPDATE
-                            nota = VALUES(nota),
-                            observacion = VALUES(observacion),
-                            actualizado_en = CURRENT_TIMESTAMP'
-                    );
+                    $sqlCalUp = $esPg
+                        ? 'INSERT INTO calificacion (matricula_id, curso_id, periodo_id, nota, observacion, actualizado_en)
+                           VALUES (:mid, :cid, :pid, :nota, :obs, CURRENT_TIMESTAMP)
+                           ON CONFLICT (matricula_id, curso_id, periodo_id) DO UPDATE SET
+                              nota = EXCLUDED.nota,
+                              observacion = EXCLUDED.observacion,
+                              actualizado_en = CURRENT_TIMESTAMP'
+                        : 'INSERT INTO calificacion (matricula_id, curso_id, periodo_id, nota, observacion, actualizado_en)
+                           VALUES (:mid, :cid, :pid, :nota, :obs, CURRENT_TIMESTAMP)
+                           ON DUPLICATE KEY UPDATE
+                              nota = VALUES(nota),
+                              observacion = VALUES(observacion),
+                              actualizado_en = CURRENT_TIMESTAMP';
+                    $cStmt = $pdo->prepare($sqlCalUp);
                     $cStmt->execute([
                         'mid' => $data['matricula_id'],
                         'cid' => $data['curso_id'],

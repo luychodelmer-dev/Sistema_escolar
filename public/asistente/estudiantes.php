@@ -3,8 +3,10 @@ require_once __DIR__ . '/../../app/bootstrap.php';
 require_once __DIR__ . '/../../app/auth.php';
 require_once __DIR__ . '/../../app/header.php';
 require_once __DIR__ . '/../../app/pagination.php';
+require_once __DIR__ . '/../../app/services/persona_service.php';
 
 require_auth(['asistente', 'director', 'hiperadmin', 'administrador']);
+asegurar_esquema_personas_y_docentes($pdo);
 $csrfToken = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 $puedeCambiarEstado = has_permission('p_estudiantes');
 $puedeGestionarEstudiantes = has_permission('p_estudiantes');
@@ -164,7 +166,7 @@ $conditions[] = 'al.estado_academico = :estado_academico';
 $params['estado_academico'] = $estadoAcademico;
 if ($busqueda !== '') {
     $conditions[] = "(
-        CONCAT_WS(' ', al.dni, al.nombres, al.apellido_paterno, al.apellido_materno) LIKE :busqueda
+        CONCAT_WS(' ', al.dni, al.nombres, al.apellido_paterno, al.apellido_materno, COALESCE(al.correo, '')) LIKE :busqueda
         OR CONCAT_WS(' ', al.apellido_paterno, al.apellido_materno, al.nombres) LIKE :busqueda
         OR EXISTS (
             SELECT 1 FROM estudiante_responsable er
@@ -238,7 +240,7 @@ if ($paginaActual > $totalPaginas) {
 $offset = ($paginaActual - 1) * $porPagina;
 
 $sql = "SELECT al.id, al.dni, al.nombres, al.apellido_paterno, al.apellido_materno,
-               al.estado_academico,
+               al.sexo, al.correo, al.estado_academico,
                ultima.nivel, ultima.grado, ultima.seccion,
                ultima.anio, ultima.estado
         FROM estudiante al
@@ -293,13 +295,26 @@ $renderEstudianteRows = static function (array $rows, int $offset = 0) use ($pue
         echo '<tr data-student-row="1">';
         echo '<td class="text-center"><span class="badge-secuencia">#' . $secuencia++ . '</span></td>';
         echo '<td><span class="font-monospace fw-bold text-dark" style="font-size: 0.96rem;">' . htmlspecialchars($estudiante['dni']) . '</span></td>';
+        $sexoEst = trim((string) ($estudiante['sexo'] ?? ''));
+        $correoEst = trim((string) ($estudiante['correo'] ?? ''));
+        $metaEstHtml = '';
+        if ($sexoEst !== '' || $correoEst !== '') {
+            $metaParts = [];
+            if ($sexoEst !== '') {
+                $metaParts[] = '<span class="badge bg-light text-secondary border me-1" style="font-size: 0.72rem;">' . htmlspecialchars($sexoEst) . '</span>';
+            }
+            if ($correoEst !== '') {
+                $metaParts[] = '<span class="text-muted font-monospace" style="font-size: 0.76rem;"><i class="bi bi-envelope me-1"></i>' . htmlspecialchars($correoEst) . '</span>';
+            }
+            $metaEstHtml = '<div class="mt-0.5 text-truncate">' . implode('', $metaParts) . '</div>';
+        }
         echo '<td>
                 <div class="d-flex align-items-center gap-2">
                     <div class="avatar-circle" style="' . $avatarStyle . '">' . htmlspecialchars($iniciales) . '</div>
                     <div style="min-width: 0; max-width: 280px;">
                         <a href="ver_estudiante.php?id=' . (int) $estudiante['id'] . '" class="student-link d-inline-flex align-items-center gap-1 text-decoration-none">
                             <i class="bi bi-mortarboard text-secondary" style="font-size: 0.95rem;"></i> <span style="word-break: break-word;">' . htmlspecialchars($nombreCompleto) . '</span>
-                        </a>
+                        </a>' . $metaEstHtml . '
                     </div>
                 </div>
               </td>';
