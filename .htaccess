@@ -1,0 +1,26 @@
+# Protección de directorios privados en cPanel / Apache
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Forzar HTTPS en producción (compatible con cPanel y Cloudflare)
+    RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:[0-9]+)?$ [NC]
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
+    RewriteCond %{HTTP:CF-Visitor} !"scheme":"https" [NC]
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+    # Bloquear acceso web directo a directorios internos y archivos sensibles
+    RewriteRule ^(\.git|app|config|database|documentacion|scratch|api)(/|$) - [F,L,NC]
+</IfModule>
+
+<FilesMatch "(^\.env|^\.git|^\.htaccess|\.local\.php$|\.session\.key$|\.sql$|\.log$|\.md$|vercel\.json$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
